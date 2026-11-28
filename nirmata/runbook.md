@@ -24,7 +24,11 @@ runs the same steps against each release.
 You need:
 
 - A Kubernetes cluster whose network plugin enforces NetworkPolicy, such as
-  Cilium or Calico. To create a local one with
+  Cilium or Calico. Sandboxes run without it, but then nothing stops an agent
+  from connecting out directly instead of through the sandbox supervisor,
+  which applies the sandbox's network policy and adds provider credentials.
+  kind's default network plugin doesn't enforce NetworkPolicy. To create a
+  local cluster with
   [kind](https://kind.sigs.k8s.io/) and the
   [Cilium CLI](https://github.com/cilium/cilium-cli):
 
@@ -236,9 +240,12 @@ keep the revision they started with.
 
 ## Deliver sandboxes with Argo CD
 
-Argo CD syncs, diffs, and prunes these resources like any other. Add a health
-check to ConfigMap `argocd-cm` in namespace `argocd`, so that Argo CD waits
-for the controller:
+Argo CD syncs, diffs, and prunes these resources like any other. If you don't
+run Argo CD yet, install it with
+[Getting Started](https://argo-cd.readthedocs.io/en/stable/getting_started/).
+
+Add a health check to ConfigMap `argocd-cm` in namespace `argocd`, so that
+Argo CD waits for the controller:
 
 ```yaml
 data:
@@ -260,8 +267,38 @@ data:
 ```
 
 Then point an Application with destination namespace `agents` at the Git path
-or chart that holds your resources. With
-`syncPolicy: { automated: { prune: true, selfHeal: true } }`:
+or chart that holds your resources. This one syncs the sample template and
+sandbox in
+[nirmata/examples/argocd](https://github.com/nirmata/openshell/tree/nirmata/main/nirmata/examples/argocd);
+replace `repoURL`, `targetRevision`, and `path` with your own:
+
+```shell
+kubectl apply -f - <<EOF
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: agents
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/nirmata/openshell
+    targetRevision: v$VERSION
+    path: nirmata/examples/argocd
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: agents
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+EOF
+kubectl -n argocd get application agents
+kubectl -n agents get ossbx argo-agent
+```
+
+The Application shows `Synced` and `Healthy` once sandbox `argo-agent` is
+`Ready`. With `prune` and `selfHeal`:
 
 - The Application is `Healthy` once every sandbox is `Ready`, and `Degraded`
   while one is blocked.

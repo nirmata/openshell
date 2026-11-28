@@ -21,11 +21,14 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 IMAGE_TAG="${IMAGE_TAG:-dev}"
 COMPONENT="${COMPONENT:-k8s-controller}"
 case "${COMPONENT}" in
-  k8s-controller) BINARY=openshell-k8s-controller FEATURES="" SETUP=":" ;;
+  k8s-controller) BINARY=openshell-k8s-controller BINARIES="${BINARY}" FEATURES="" SETUP=":" ;;
+  # The gateway image also carries the Docker and Podman driver binaries.
   # The gateway links the policy prover's Z3; build it from source, as
   # release builds do, which needs cmake.
   gateway)
-    BINARY=openshell-gateway FEATURES="--features vendored-z3"
+    BINARY=openshell-gateway
+    BINARIES="openshell-gateway openshell-driver-docker openshell-driver-podman"
+    FEATURES="--features openshell-gateway/vendored-z3"
     SETUP="apt-get update -qq && apt-get install -y -qq cmake >/dev/null"
     ;;
   *) echo "unsupported COMPONENT: ${COMPONENT}" >&2; exit 1 ;;
@@ -48,12 +51,17 @@ elif command -v cargo-zigbuild >/dev/null 2>&1; then
 else
   BASE_ARGS=(--build-arg "K8S_CONTROLLER_BASE_IMAGE=${CC_BASE}")
   toolchain="$(awk -F'"' '/^channel/ {print $2}' "${ROOT}/rust-toolchain.toml")"
-  echo "Building ${BINARY} for linux/${ARCH} in rust:${toolchain}-trixie..."
+  echo "Building ${BINARIES} for linux/${ARCH} in rust:${toolchain}-trixie..."
+  packages="" outputs=""
+  for binary in ${BINARIES}; do
+    packages="${packages} -p ${binary}"
+    outputs="${outputs} /target/release/${binary}"
+  done
   docker run --rm -v "${ROOT}:/src" -w /src \
     -v openshell-k8s-ctl-target:/target -v openshell-k8s-ctl-cargo:/usr/local/cargo/registry \
     -e CARGO_TARGET_DIR=/target "rust:${toolchain}-trixie" \
-    sh -c "${SETUP} && cargo build -q --locked --release -p ${BINARY} ${FEATURES} \
-      && install -m 0755 /target/release/${BINARY} /src/deploy/docker/.build/prebuilt-binaries/${ARCH}/"
+    sh -c "${SETUP} && cargo build -q --locked --release ${packages} ${FEATURES} \
+      && install -m 0755 ${outputs} /src/deploy/docker/.build/prebuilt-binaries/${ARCH}/"
 fi
 cd "${ROOT}"
 PREBUILT_AUTO_STAGE=0 IMAGE_TAG="${IMAGE_TAG}" DOCKER_PLATFORM="linux/${ARCH}" \

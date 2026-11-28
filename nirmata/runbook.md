@@ -24,7 +24,13 @@ runs the same steps against each release.
 You need:
 
 - A Kubernetes cluster whose network plugin enforces NetworkPolicy, such as
-  Cilium or Calico.
+  Cilium or Calico. To create a local one with
+  [kind](https://kind.sigs.k8s.io/) and the
+  [Cilium CLI](https://github.com/cilium/cilium-cli):
+
+  ```shell
+  printf 'kind: Cluster\napiVersion: kind.x-k8s.io/v1alpha4\nnetworking:\n  disableDefaultCNI: true\n' | kind create cluster --name openshell --config - && cilium install --version 1.18.1 --wait
+  ```
 - [Agent Sandbox](https://github.com/kubernetes-sigs/agent-sandbox) v1.0.12 or
   later:
 
@@ -37,12 +43,26 @@ You need:
   [OpenShell CLI](https://github.com/ai-openshell/openshell#install).
 
 Set the release to install. Releases are listed under
-[Tags](https://github.com/nirmata/openshell/tags), and their charts and images
-are public:
+[Releases](https://github.com/nirmata/openshell/releases), and their charts and
+images are public.
+
+For production, use the latest production release:
 
 ```shell
-VERSION=0.1.11-nirmata.rc3
+VERSION=$(curl -fsSL https://api.github.com/repos/nirmata/openshell/releases/latest \
+  | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')
+echo "$VERSION"
 ```
+
+To try a development release, use the newest release of either kind:
+
+```shell
+VERSION=$(curl -fsSL "https://api.github.com/repos/nirmata/openshell/releases?per_page=1" \
+  | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')
+echo "$VERSION"
+```
+
+To pin a release, set it directly, such as `VERSION=0.1.11-nirmata.4`.
 
 ## Install the gateway
 

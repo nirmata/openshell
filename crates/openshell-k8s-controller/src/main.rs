@@ -1,7 +1,12 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+    sync::{Arc, PoisonError},
+    time::Duration,
+};
 
 use async_trait::async_trait;
 use clap::Parser;
@@ -20,7 +25,8 @@ use kube_runtime::{
 use openshell_k8s_controller::{
     ACTIVE_OBSERVATION_SECONDS, Binding, FINALIZER, Gateway, GatewayError, Missing,
     OpenShellSandbox, Outcome, Persistence, PersistenceError, RemoteSandbox, RestartPolicy,
-    SandboxInputs, SandboxSpec, SandboxStatus, ServiceAuthorization, Update, advance, crd_manifest,
+    SETTLED_OBSERVATION_SECONDS, SandboxInputs, SandboxSpec, SandboxStatus, ServiceAuthorization,
+    Update, advance, crd_manifest, in_transition,
     leader::{Election, LeaseLost},
     next_observation, pending_updates,
     provider::{
@@ -79,6 +85,14 @@ struct Args {
     /// set to false to avoid a status write each time a sandbox sleeps or wakes.
     #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
     report_gateway_phase: bool,
+    /// Seconds between checks of a sandbox that isn't changing. Kubernetes
+    /// edits and gateway status streams still trigger an immediate check.
+    #[arg(
+        long,
+        default_value_t = SETTLED_OBSERVATION_SECONDS.unsigned_abs(),
+        value_parser = clap::value_parser!(u64).range(30..=86_400)
+    )]
+    settled_observation_seconds: u64,
     /// Run the controllers only while holding this Lease, so several replicas
     /// can run with one active. Without it, run only one replica.
     #[arg(long)]
@@ -106,7 +120,7 @@ impl RpcGateway {
     fn grpc(&self) -> openshell_sdk::raw::AuthedGrpcClient {
         self.client
             .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unwrap_or_else(PoisonError::into_inner)
             .raw_grpc()
     }
 }
@@ -181,7 +195,7 @@ async fn reload_credentials(
                 *gateway
                     .client
                     .write()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) = client;
+                    .unwrap_or_else(PoisonError::into_inner) = client;
                 current = next;
                 eprintln!("credential reload: reconnected to the gateway with new credentials");
             }
@@ -897,6 +911,105 @@ struct Context {
     workspace: String,
     namespace: String,
     report_gateway_phase: bool,
+    /// Seconds between observations of a settled sandbox.
+    settled_observation: i64,
+    /// Gateway status streams; `None` disables them, and polling remains.
+    watches: Option<Arc<StatusWatches>>,
+}
+
+impl Context {
+    fn watch_status(&self, name: &str, status: &SandboxStatus) {
+        if let Some(watches) = &self.watches {
+            watches.watch(
+                name,
+                &self.namespace,
+                &status.journal.binding,
+                status.gateway_phase.clone(),
+            );
+        }
+    }
+}
+
+/// Most status streams open at once. Sandboxes beyond the limit fall back to
+/// polling.
+const MAX_STATUS_WATCHES: usize = 256;
+/// Longest time one status stream stays open.
+const STATUS_WATCH_LIMIT: Duration = Duration::from_mins(10);
+
+/// Reconciles a sandbox as soon as the gateway reports a new phase for it.
+///
+/// A stream is open only while a sandbox changes state, so a settled fleet
+/// holds none. Polling remains the fallback for lost or refused streams.
+struct StatusWatches {
+    gateway: Arc<RpcGateway>,
+    /// Resources with an open stream.
+    open: std::sync::Mutex<HashSet<String>>,
+    trigger: futures::channel::mpsc::UnboundedSender<ObjectRef<OpenShellSandbox>>,
+}
+
+impl StatusWatches {
+    /// Opens a stream for the sandbox unless one is already open. `recorded`
+    /// is the gateway phase in status; any other phase triggers a reconcile.
+    fn watch(
+        self: &Arc<Self>,
+        name: &str,
+        namespace: &str,
+        binding: &Binding,
+        recorded: Option<String>,
+    ) {
+        {
+            let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
+            if open.len() >= MAX_STATUS_WATCHES || !open.insert(name.to_owned()) {
+                return;
+            }
+        }
+        let watches = Arc::clone(self);
+        let reference = ObjectRef::<OpenShellSandbox>::new(name).within(namespace);
+        let request = proto::WatchSandboxRequest {
+            workspace_scope: Some(proto::workspace_selector(&binding.workspace)),
+            sandbox: binding.sandbox_name.clone(),
+            follow_status: true,
+            stop_on_terminal: true,
+            ..Default::default()
+        };
+        tokio::spawn(async move {
+            let changed =
+                tokio::time::timeout(STATUS_WATCH_LIMIT, watches.phase_changed(request, recorded))
+                    .await
+                    .unwrap_or(false);
+            // Close before the reconcile, so it can open a new stream.
+            watches
+                .open
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remove(&reference.name);
+            if changed {
+                let _ = watches.trigger.unbounded_send(reference);
+            }
+        });
+    }
+
+    /// Waits for the gateway to report a phase other than `recorded`. Returns
+    /// false when the stream fails or ends first; polling then takes over.
+    async fn phase_changed(
+        &self,
+        request: proto::WatchSandboxRequest,
+        recorded: Option<String>,
+    ) -> bool {
+        let Ok(response) = self.gateway.grpc().watch_sandbox(request).await else {
+            return false;
+        };
+        let mut stream = response.into_inner();
+        while let Some(Ok(event)) = stream.next().await {
+            if let Some(proto::sandbox_stream_event::Payload::Sandbox(sandbox)) = event.payload
+                && let Ok(remote) = remote(sandbox)
+                && recorded.as_deref() != Some(remote.phase.as_str())
+            {
+                return true;
+            }
+        }
+        false
+    }
 }
 
 struct KubePersistence {
@@ -1066,16 +1179,23 @@ async fn reconcile(object: Arc<OpenShellSandbox>, context: Arc<Context>) -> Resu
             .await?;
         return Ok(Action::await_change());
     }
-    if !deleting
-        && status.sandbox_id.is_some()
-        && apply_updates(&object.spec, &mut status, generation, &context).await
-    {
-        store.save(&status).await?;
-        return Ok(Action::requeue(Duration::from_secs(
-            ACTIVE_OBSERVATION_SECONDS.unsigned_abs(),
-        )));
+    if !deleting && status.sandbox_id.is_some() {
+        let updated = apply_updates(&object.spec, &mut status, generation, &context).await;
+        if updated {
+            store.save(&status).await?;
+        }
+        // Follow the gateway while the sandbox changes state, so status
+        // catches up as soon as the change completes.
+        if updated || in_transition(&status) {
+            context.watch_status(&name, &status);
+        }
+        if updated {
+            return Ok(Action::requeue(Duration::from_secs(
+                ACTIVE_OBSERVATION_SECONDS.unsigned_abs(),
+            )));
+        }
     }
-    let delay = next_observation(&status, now, deleting);
+    let delay = next_observation(&status, now, deleting, context.settled_observation);
     Ok(Action::requeue(Duration::from_secs(delay.unsigned_abs())))
 }
 
@@ -1449,6 +1569,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let templates = Api::namespaced(client.clone(), &namespace);
     let providers: Api<OpenShellProvider> = Api::namespaced(client.clone(), &namespace);
     let secrets: Api<Secret> = Api::namespaced(client, &namespace);
+    let (trigger, status_changes) = futures::channel::mpsc::unbounded();
+    let watches = Arc::new(StatusWatches {
+        gateway: gateway.clone(),
+        open: std::sync::Mutex::default(),
+        trigger,
+    });
     let context = Arc::new(Context {
         api: api.clone(),
         templates: templates.clone(),
@@ -1463,9 +1589,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         workspace,
         namespace,
         report_gateway_phase: args.report_gateway_phase,
+        settled_observation: i64::try_from(args.settled_observation_seconds)?,
+        watches: Some(watches),
     });
     let config = controller::Config::default().concurrency(args.max_concurrent_reconciles);
     let sandboxes = Controller::new(api, watcher::Config::default())
+        .reconcile_on(status_changes)
         .with_config(config.clone())
         .shutdown_on_signal()
         .run(reconcile, error_policy, Arc::clone(&context))
@@ -1734,6 +1863,8 @@ mod tests {
             workspace: "default".into(),
             namespace: "agents".into(),
             report_gateway_phase: true,
+            settled_observation: SETTLED_OBSERVATION_SECONDS,
+            watches: None,
         });
         Fixture {
             context,

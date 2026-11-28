@@ -748,30 +748,39 @@ fn settled_sandboxes_are_observed_rarely_and_changing_ones_promptly() {
         ACTIVE_OBSERVATION_SECONDS, SETTLED_OBSERVATION_SECONDS, next_observation,
     };
     let within = |value: i64, base: i64| value >= base && value <= base + base / 10;
+    let settled = SETTLED_OBSERVATION_SECONDS;
+    let next = |status: &SandboxStatus, deleting| next_observation(status, NOW, deleting, settled);
 
     let mut status = initial();
-    assert!(within(
-        next_observation(&status, NOW, false),
-        ACTIVE_OBSERVATION_SECONDS
-    ));
+    assert!(within(next(&status, false), ACTIVE_OBSERVATION_SECONDS));
     status.phase = "Ready".into();
+    status.gateway_phase = Some("Ready".into());
+    assert!(within(next(&status, false), settled));
+    // The settled interval is configurable, but never shorter than the active one.
+    assert!(within(next_observation(&status, NOW, false, 600), 600));
     assert!(within(
-        next_observation(&status, NOW, false),
-        SETTLED_OBSERVATION_SECONDS
+        next_observation(&status, NOW, false, 1),
+        ACTIVE_OBSERVATION_SECONDS
     ));
     // Deletion waits for absence promptly, even for a healthy sandbox.
-    assert!(within(
-        next_observation(&status, NOW, true),
-        ACTIVE_OBSERVATION_SECONDS
-    ));
+    assert!(within(next(&status, true), ACTIVE_OBSERVATION_SECONDS));
+    // A Ready sandbox that is starting or stopping is observed promptly.
+    for phase in ["Provisioning", "Starting", "Stopping", "Suspending"] {
+        status.gateway_phase = Some(phase.into());
+        assert!(
+            within(next(&status, false), ACTIVE_OBSERVATION_SECONDS),
+            "{phase}"
+        );
+    }
+    for phase in ["Stopped", "Suspended", "Completed"] {
+        status.gateway_phase = Some(phase.into());
+        assert!(within(next(&status, false), settled), "{phase}");
+    }
     // A pending retry is observed when it becomes due.
-    status.journal.retry_after = Some(NOW + 120);
-    assert!(within(next_observation(&status, NOW, false), 120));
+    status.journal.retry_after = Some(NOW + 100);
+    assert!(within(next(&status, false), 100));
     // The jitter is stable for one resource.
-    assert_eq!(
-        next_observation(&status, NOW, false),
-        next_observation(&status, NOW, false)
-    );
+    assert_eq!(next(&status, false), next(&status, false));
 }
 
 #[tokio::test]

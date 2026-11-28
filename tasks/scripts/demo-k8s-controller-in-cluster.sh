@@ -256,9 +256,11 @@ run kubectl wait --for=condition=Ready ossbx/support-agent -n "${NAMESPACE}" --t
 pass "provider github is attached to the running sandbox"
 
 run kubectl -n "${NAMESPACE}" patch ossbx support-agent --type=merge -p '{"spec":{"stopped":true}}'
-run kubectl wait --for=jsonpath='{.status.gatewayPhase}'=Stopped ossbx/support-agent -n "${NAMESPACE}" --timeout=180s
+# The controller follows the gateway's status stream while the sandbox
+# changes state, so status catches up well before the settled poll.
+run kubectl wait --for=jsonpath='{.status.gatewayPhase}'=Stopped ossbx/support-agent -n "${NAMESPACE}" --timeout=90s
 run kubectl -n "${NAMESPACE}" patch ossbx support-agent --type=merge -p '{"spec":{"stopped":false}}'
-run kubectl wait --for=jsonpath='{.status.gatewayPhase}'=Ready ossbx/support-agent -n "${NAMESPACE}" --timeout=400s
+run kubectl wait --for=jsonpath='{.status.gatewayPhase}'=Ready ossbx/support-agent -n "${NAMESPACE}" --timeout=90s
 run kubectl wait --for=condition=Ready ossbx/support-agent -n "${NAMESPACE}" --timeout=120s
 output="$(os sandbox exec "${NAME}" --workspace "${NAMESPACE}" --no-tty -- echo restarted)"
 [ "${output}" = "restarted" ] || fail "sandbox exec after restart returned: ${output}"

@@ -17,7 +17,7 @@ clap = { workspace = true }
 futures = { workspace = true }
 k8s-openapi = { workspace = true }
 kube = { workspace = true }
-kube-runtime = { workspace = true }
+kube-runtime = { workspace = true, features = ["unstable-runtime-reconcile-on"] }
 openshell-policy = { path = "../openshell-policy" }
 openshell-sdk = { path = "../openshell-sdk" }
 prost-types = { workspace = true }

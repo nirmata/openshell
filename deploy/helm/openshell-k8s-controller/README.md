@@ -92,6 +92,7 @@ again.
 | `credentialReloadSeconds` | `10` | Seconds between checks for rotated credentials; `0` disables reloading. |
 | `maxConcurrentReconciles` | `16` | Reconciles that may run at once. |
 | `reportGatewayPhase` | `true` | Report the gateway's runtime phase in sandbox status. |
+| `settledObservationSeconds` | `120` | Seconds between checks of a sandbox that isn't changing, from 30 to 86400. |
 | `crds.install` | `true` | Install the CRDs. Set `false` in every release but one. |
 | `userRoles.create` | `true` | Create the ClusterRoles for people. Set `false` in every release but one. |
 | `image.repository` | `ghcr.io/nirmata/openshell/k8s-controller` | Controller image. |

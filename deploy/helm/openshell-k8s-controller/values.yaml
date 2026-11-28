@@ -60,6 +60,9 @@ credentialReloadSeconds: 10
 maxConcurrentReconciles: 16
 # -- Report the gateway's runtime phase in each sandbox's status.
 reportGatewayPhase: true
+# -- Seconds between checks of a sandbox that isn't changing, from 30 to
+# 86400. Kubernetes edits and gateway status changes are seen at once.
+settledObservationSeconds: 120
 
 crds:
   # -- Install the OpenShell CRDs. They're cluster-scoped and kept when you

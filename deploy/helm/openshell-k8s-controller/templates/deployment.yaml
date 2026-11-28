@@ -49,6 +49,7 @@ spec:
             - --gateway={{ .Values.gateway.url }}
             - --max-concurrent-reconciles={{ .Values.maxConcurrentReconciles }}
             - --report-gateway-phase={{ .Values.reportGatewayPhase }}
+            - --settled-observation-seconds={{ .Values.settledObservationSeconds }}
             - --credential-reload-seconds={{ .Values.credentialReloadSeconds }}
             {{- if .Values.leaderElection.enabled }}
             - --leader-election-lease={{ $fullname }}

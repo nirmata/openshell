@@ -50,6 +50,16 @@ one a single commit so the branch rebases cleanly.
 | Nirmata images, charts, and release workflow | Fork only |
 | Gateway image built with vendored Z3 | Packaging |
 | Argo CD delivery check in the runbook | Tests |
+| Gateway status streams while a sandbox changes state | Controller |
+
+## Planned
+
+- **A workspace-wide status stream.** The controller polls each settled
+  sandbox every `settledObservationSeconds`, and opens a per-sandbox
+  `WatchSandbox` stream only while a sandbox changes state. A gateway RPC that
+  streams every sandbox change in a workspace would replace the polling, and
+  would show changes made outside the controller at once. It changes the
+  public API, so it needs a proto change in the gateway and the SDK.
 
 ## Release
 

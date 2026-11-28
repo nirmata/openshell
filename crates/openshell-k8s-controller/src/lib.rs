@@ -20,23 +20,36 @@ const BASE_BACKOFF_SECONDS: i64 = 30;
 const MAX_BACKOFF_SECONDS: i64 = 60 * 60;
 /// Interval for observing a sandbox that is changing.
 pub const ACTIVE_OBSERVATION_SECONDS: i64 = 30;
-/// Interval for observing a sandbox that is settled, healthy or blocked.
-/// Watch events still trigger an immediate reconcile.
-pub const SETTLED_OBSERVATION_SECONDS: i64 = 5 * 60;
+/// Default interval for observing a sandbox that is settled, healthy or
+/// blocked. Watch events still trigger an immediate reconcile.
+pub const SETTLED_OBSERVATION_SECONDS: i64 = 2 * 60;
+
+/// Gateway phases that change by themselves, without a new request.
+const TRANSITIONAL_PHASES: [&str; 4] = ["Provisioning", "Starting", "Stopping", "Suspending"];
+
+/// Whether the gateway reports the sandbox between two phases.
+#[must_use]
+pub fn in_transition(status: &SandboxStatus) -> bool {
+    status
+        .gateway_phase
+        .as_deref()
+        .is_some_and(|phase| TRANSITIONAL_PHASES.contains(&phase))
+}
 
 /// Seconds until the controller should observe this sandbox again.
 ///
-/// Settled sandboxes are polled rarely so gateway load stays low for large,
-/// stable fleets. A deterministic jitter of up to 10% from the resource UID
-/// spreads the polls of many resources created at the same time.
+/// Settled sandboxes are polled every `settled` seconds so gateway load stays
+/// low for large, stable fleets. A sandbox in transition is polled promptly,
+/// even when its status is `Ready`. A deterministic jitter of up to 10% from
+/// the resource UID spreads the polls of many resources created at the same
+/// time.
 #[must_use]
-pub fn next_observation(status: &SandboxStatus, now: i64, deleting: bool) -> i64 {
+pub fn next_observation(status: &SandboxStatus, now: i64, deleting: bool, settled: i64) -> i64 {
+    let settled = settled.max(ACTIVE_OBSERVATION_SECONDS);
     let base = match status.journal.retry_after {
-        Some(retry_after) if retry_after > now => {
-            (retry_after - now).clamp(1, SETTLED_OBSERVATION_SECONDS)
-        }
-        _ if deleting => ACTIVE_OBSERVATION_SECONDS,
-        _ if matches!(status.phase.as_str(), "Ready" | "Blocked") => SETTLED_OBSERVATION_SECONDS,
+        Some(retry_after) if retry_after > now => (retry_after - now).clamp(1, settled),
+        _ if deleting || in_transition(status) => ACTIVE_OBSERVATION_SECONDS,
+        _ if matches!(status.phase.as_str(), "Ready" | "Blocked") => settled,
         _ => ACTIVE_OBSERVATION_SECONDS,
     };
     let seed = status

@@ -138,6 +138,12 @@ while operations are outstanding is unsupported.
   details are not copied into status or logs. `Progressing` includes
   automatic retries such as `CreateUncertain`, `DeleteUncertain`, and
   `ObservationUnavailable`; `Blocked` means the controller needs you to act.
+- While the gateway reports a sandbox as `Provisioning`, `Starting`,
+  `Stopping`, or `Suspending`, the controller follows the gateway's
+  `WatchSandbox` status stream and reconciles as soon as the phase changes. It
+  also polls such a sandbox every 30 seconds, in case the stream fails, and
+  polls a settled sandbox every `--settled-observation-seconds` (default 120).
+  At most 256 streams are open at once.
 - Delete admission can precede asynchronous cleanup. The finalizer remains
   until the gateway has accepted a delete and a later lookup reports the
   record absent. A lookup that finds nothing isn't enough on its own, because

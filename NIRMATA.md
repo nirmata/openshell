@@ -63,10 +63,27 @@ one a single commit so the branch rebases cleanly.
 
 ## Release
 
-Push a tag such as `v0.1.11-nirmata.1` on `nirmata/main`.
-`.github/workflows/nirmata-release.yml` builds the gateway and controller
-images for amd64 and arm64, pushes them to `ghcr.io/nirmata/openshell`, and
-pushes both charts to `oci://ghcr.io/nirmata/charts`.
+Push a tag on `nirmata/main`. `.github/workflows/nirmata-release.yml` builds
+the gateway and controller images for amd64 and arm64, pushes them to
+`ghcr.io/nirmata/openshell`, pushes both charts to
+`oci://ghcr.io/nirmata/charts`, and then creates a GitHub release.
+
+Tags follow this convention, and the workflow rejects any other:
+
+| Kind | Tag | GitHub release |
+|---|---|---|
+| Production | `vX.Y.Z-nirmata.N` | Marked latest |
+| Development | `vX.Y.Z-nirmata.N-rc.M` | Marked prerelease |
+
+- `X.Y.Z` is the upstream version that `main` is building toward: the version
+  of upstream's newest tag, such as `0.1.11` for `v0.1.11-pre.2`.
+- `N` counts Nirmata releases on that upstream release, from 1.
+- `M` counts the candidates for production release `N`, from 1. Promote a
+  candidate by tagging the same commit `vX.Y.Z-nirmata.N`.
+
+The runbook installs the latest production release, or the newest release of
+either kind for development. The earlier `v0.1.11-nirmata.rcN` tags predate
+this convention and have no GitHub release.
 
 Before tagging, run the in-cluster runbook, which builds the gateway and
 controller from the checkout:

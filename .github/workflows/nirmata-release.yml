@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 #
-# Publishes the Nirmata build: the gateway and Kubernetes controller images
-# and both Helm charts. The sandbox and supervisor are unchanged from
-# upstream, so the gateway chart pins upstream's images for the commit this
-# branch is based on.
+# Publishes the Nirmata build: the gateway and Kubernetes controller images,
+# both Helm charts, and a GitHub release. The sandbox and supervisor are
+# unchanged from upstream, so the gateway chart pins upstream's images for the
+# commit this branch is based on.
 #
-# Run it by pushing a tag such as v0.1.11-nirmata.1, or from the Actions tab
-# with a version.
+# Run it by pushing a tag, or from the Actions tab with a version:
+#   v0.1.11-nirmata.4        production release; marked latest
+#   v0.1.11-nirmata.4-rc.1   development release; marked prerelease
 
 name: Nirmata Release
 
@@ -53,8 +54,8 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
         run: |
           version="${INPUT:-${REF_NAME#v}}"
-          [[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] \
-            || { echo "invalid version: ${version}" >&2; exit 1; }
+          [[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+-nirmata\.[0-9]+(-rc\.[0-9]+)?$ ]] \
+            || { echo "invalid version: ${version}; see Release in NIRMATA.md" >&2; exit 1; }
           echo "version=${version}" >> "${GITHUB_OUTPUT}"
 
   images:
@@ -95,11 +96,11 @@ jobs:
           # The gateway links the policy prover's Z3, built from source. Not
           # --locked: the version change updates the workspace entries in
           # Cargo.lock; dependencies stay at their locked versions.
-          cargo build --release -p openshell-gateway -p openshell-k8s-controller \
-            --features openshell-gateway/vendored-z3
+          # The gateway image also carries the Docker and Podman drivers.
+          binaries=(openshell-gateway openshell-driver-docker openshell-driver-podman openshell-k8s-controller)
+          cargo build --release "${binaries[@]/#/--package=}" --features openshell-gateway/vendored-z3
           install -d "deploy/docker/.build/prebuilt-binaries/${ARCH}"
-          install -m 0755 target/release/openshell-gateway target/release/openshell-k8s-controller \
-            "deploy/docker/.build/prebuilt-binaries/${ARCH}/"
+          install -m 0755 "${binaries[@]/#/target/release/}" "deploy/docker/.build/prebuilt-binaries/${ARCH}/"
 
       - uses: ./.github/actions/setup-buildx
 
@@ -191,3 +192,40 @@ jobs:
           for package in dist/*.tgz; do
             helm push "${package}" "${CHARTS}"
           done
+
+  # Published last, so a release only exists once its images and charts do.
+  # The runbook finds the version to install from these releases.
+  release:
+    needs: [version, charts]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      SHA: ${{ github.sha }}
+    steps:
+      - name: Create the GitHub release
+        run: |
+          if [[ "${VERSION}" == *-rc.* ]]; then
+            kind=(--prerelease)
+            summary="Development release. Production installs use the latest release."
+          else
+            kind=(--latest)
+            summary="Production release."
+          fi
+          cat > notes.md <<EOF
+          ${summary}
+
+          | Artifact | Location |
+          |---|---|
+          | Gateway image | \`${REGISTRY#ghcr.io/}/gateway:${VERSION}\` on ghcr.io |
+          | Controller image | \`${REGISTRY#ghcr.io/}/k8s-controller:${VERSION}\` on ghcr.io |
+          | Gateway chart | \`${CHARTS}/openshell --version ${VERSION}\` |
+          | Controller chart | \`${CHARTS}/openshell-k8s-controller --version ${VERSION}\` |
+
+          To install it, follow [the runbook](https://github.com/${GH_REPO}/blob/v${VERSION}/nirmata/runbook.md) with \`VERSION=${VERSION}\`.
+          EOF
+          gh release create "v${VERSION}" --target "${SHA}" --title "v${VERSION}" \
+            --notes-file notes.md "${kind[@]}"

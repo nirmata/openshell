@@ -118,6 +118,18 @@ openshell -g k8s workspace create --name agents
 stops the CLI from replacing the files you just copied with the certificate of
 a gateway installed on your machine.
 
+The controller creates sandboxes in workspace `agents`, and CLI commands
+without `--workspace` use a different, default workspace. To make `agents` the
+default for this shell, so that `openshell -g k8s sandbox list` shows the
+controller's sandboxes:
+
+```shell
+export OPENSHELL_WORKSPACE=agents
+```
+
+Commands in this runbook still pass `--workspace agents`, so they work without
+it. To list sandboxes in every workspace, use `sandbox list --all-workspaces`.
+
 ## Install the controller
 
 Run the controller in its own namespace. If it ran in `agents`, deleting that

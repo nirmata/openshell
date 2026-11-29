@@ -48,8 +48,8 @@ The chart installs:
    namespace:
 
    ```shell
-   kubectl create namespace openshell-system
-   kubectl create secret generic openshell-controller-tls -n openshell-system \
+   kubectl create namespace openshell-controller
+   kubectl create secret generic openshell-controller-tls -n openshell-controller \
      --from-file=ca.crt --from-file=tls.crt --from-file=tls.key
    ```
 
@@ -57,7 +57,7 @@ The chart installs:
 
 ```shell
 helm install openshell-controller deploy/helm/openshell-k8s-controller \
-  --namespace openshell-system \
+  --namespace openshell-controller \
   --set watchNamespace=agents \
   --set gateway.url=https://openshell.openshell.svc:8080 \
   --set gateway.workspace=agents \

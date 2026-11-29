@@ -11,7 +11,7 @@ runs the same steps against each release.
 
 - The **gateway** runs in namespace `openshell` and creates sandboxes as pods
   through Agent Sandbox.
-- The **controller** runs in namespace `openshell-system`. It watches one
+- The **controller** runs in namespace `openshell-controller`. It watches one
   namespace, `agents` in this runbook, and applies the `OpenShellSandbox`,
   `OpenShellSandboxTemplate`, and `OpenShellProvider` resources there to
   gateway workspace `agents`.
@@ -126,16 +126,16 @@ sandboxes.
 
 ```shell
 kubectl create namespace agents
-kubectl create namespace openshell-system
-kubectl -n openshell-system create secret generic gateway-tls \
+kubectl create namespace openshell-controller
+kubectl -n openshell-controller create secret generic gateway-tls \
   --from-file="$MTLS/ca.crt" --from-file="$MTLS/tls.crt" --from-file="$MTLS/tls.key"
 helm install openshell-controller oci://ghcr.io/nirmata/charts/openshell-k8s-controller \
-  --version "$VERSION" --namespace openshell-system --wait \
+  --version "$VERSION" --namespace openshell-controller --wait \
   --set watchNamespace=agents \
   --set gateway.url=https://openshell.openshell.svc:8080 \
   --set gateway.workspace=agents \
   --set gateway.tls.secretName=gateway-tls
-kubectl -n openshell-system logs deployment/openshell-controller-openshell-k8s-controller
+kubectl -n openshell-controller logs deployment/openshell-controller-openshell-k8s-controller
 ```
 
 The chart also installs the three CRDs. The log shows `acquired Lease` once
@@ -313,7 +313,7 @@ Start with the resource's status and the controller log:
 
 ```shell
 kubectl -n agents get ossbx support-agent -o jsonpath='{.status.phase} {.status.reason}{"\n"}'
-kubectl -n openshell-system logs deployment/openshell-controller-openshell-k8s-controller
+kubectl -n openshell-controller logs deployment/openshell-controller-openshell-k8s-controller
 ```
 
 `Progressing` means the controller is retrying by itself. `Blocked` means you
@@ -338,7 +338,7 @@ objects:
 
 ```shell
 kubectl delete namespace agents
-helm uninstall openshell-controller -n openshell-system
+helm uninstall openshell-controller -n openshell-controller
 helm uninstall openshell -n openshell
 openshell gateway remove k8s
 ```

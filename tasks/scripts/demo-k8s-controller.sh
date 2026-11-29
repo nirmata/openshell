@@ -54,7 +54,7 @@ KCFG="${ROOT}/target/${CLUSTER}.kubeconfig"
 WATCH_LOG="${ROOT}/target/${CLUSTER}-watch.log"
 RELEASE=openshell-controller
 DEPLOYMENT="${RELEASE}-openshell-k8s-controller"
-CONTROLLER_NAMESPACE=openshell-system
+CONTROLLER_NAMESPACE=openshell-controller
 CONTROLLER_IMAGE_TAG=demo
 
 bold=$'\033[1m'; green=$'\033[32m'; red=$'\033[31m'; dim=$'\033[2m'; reset=$'\033[0m'

@@ -18,7 +18,7 @@ upstream's, for the commit this fork is based on.
 helm install openshell oci://ghcr.io/nirmata/charts/openshell --version VERSION \
   --namespace openshell --create-namespace
 helm install openshell-controller oci://ghcr.io/nirmata/charts/openshell-k8s-controller \
-  --version VERSION --namespace openshell-system --create-namespace \
+  --version VERSION --namespace openshell-controller --create-namespace \
   --set watchNamespace=agents \
   --set gateway.url=https://openshell.openshell.svc:8080 \
   --set gateway.workspace=agents \

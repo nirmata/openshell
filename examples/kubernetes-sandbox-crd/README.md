@@ -71,13 +71,13 @@ kind load docker-image openshell/k8s-controller:demo --name openshell-crd-demo
 The controller authenticates to the gateway with a client certificate. This
 demo reuses your CLI's certificate; in production, issue the controller its
 own and list it as the workspace manager, as Part 2 shows. The controller runs
-in its own namespace, `openshell-system`, not in the namespace it watches: if it
+in its own namespace, `openshell-controller`, not in the namespace it watches: if it
 ran in `agents`, deleting that namespace would delete the controller before it
 could clean up the gateway sandboxes. Store the certificate in a Secret there:
 
 ```shell
-kubectl create namespace openshell-system
-kubectl create secret generic gateway-tls -n openshell-system \
+kubectl create namespace openshell-controller
+kubectl create secret generic gateway-tls -n openshell-controller \
   --from-file=ca.crt="$MTLS/ca.crt" \
   --from-file=tls.crt="$MTLS/tls.crt" \
   --from-file=tls.key="$MTLS/tls.key"
@@ -91,7 +91,7 @@ can't select a gateway workspace.
 
 ```shell
 helm install openshell-controller deploy/helm/openshell-k8s-controller \
-  --namespace openshell-system --wait \
+  --namespace openshell-controller --wait \
   --set watchNamespace=agents \
   --set image.repository=openshell/k8s-controller \
   --set image.tag=demo \
@@ -100,7 +100,7 @@ helm install openshell-controller deploy/helm/openshell-k8s-controller \
   --set gateway.workspace=agents \
   --set gateway.tls.secretName=gateway-tls
 kubectl get crd | grep openshell.ai
-kubectl logs -n openshell-system deployment/openshell-controller-openshell-k8s-controller
+kubectl logs -n openshell-controller deployment/openshell-controller-openshell-k8s-controller
 ```
 
 The chart installs the three CRDs, and the log shows that the controller took
@@ -257,8 +257,8 @@ latest revision; running sandboxes keep the one they started with.
 Replace the controller pod, then check the sandbox:
 
 ```shell
-kubectl rollout restart deployment/openshell-controller-openshell-k8s-controller -n openshell-system
-kubectl rollout status deployment/openshell-controller-openshell-k8s-controller -n openshell-system
+kubectl rollout restart deployment/openshell-controller-openshell-k8s-controller -n openshell-controller
+kubectl rollout status deployment/openshell-controller-openshell-k8s-controller -n openshell-controller
 kubectl get ossbx support-agent -n agents \
   -o jsonpath='{.status.sandboxId} attempts={.status.journal.createAttempts}{"\n"}'
 ```
@@ -498,17 +498,17 @@ could clean up the gateway sandboxes.
 
 ```shell
 kubectl create namespace agents
-kubectl create namespace openshell-system
-kubectl -n openshell-system create secret generic gateway-tls \
+kubectl create namespace openshell-controller
+kubectl -n openshell-controller create secret generic gateway-tls \
   --from-file="$MTLS/ca.crt" --from-file="$MTLS/tls.crt" --from-file="$MTLS/tls.key"
 
 helm install openshell-controller oci://ghcr.io/nirmata/charts/openshell-k8s-controller \
-  --version VERSION --namespace openshell-system --wait \
+  --version VERSION --namespace openshell-controller --wait \
   --set watchNamespace=agents \
   --set gateway.url=https://openshell.openshell.svc:8080 \
   --set gateway.workspace=agents \
   --set gateway.tls.secretName=gateway-tls
-kubectl -n openshell-system logs deployment/openshell-controller-openshell-k8s-controller
+kubectl -n openshell-controller logs deployment/openshell-controller-openshell-k8s-controller
 ```
 
 To use a controller built from your checkout, build and load its image, then

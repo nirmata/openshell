@@ -75,7 +75,8 @@ Tags follow this convention, and the workflow rejects any other:
 | Production | `vX.Y.Z-nirmata.N` | Marked latest |
 | Development | `vX.Y.Z-nirmata.N-rc.M` | Marked prerelease |
 
-- `X.Y.Z` is the upstream release that `main` was at when you tagged.
+- `X.Y.Z` is the upstream version that `main` is building toward: the version
+  of upstream's newest tag, such as `0.1.11` for `v0.1.11-pre.2`.
 - `N` counts Nirmata releases on that upstream release, from 1.
 - `M` counts the candidates for production release `N`, from 1. Promote a
   candidate by tagging the same commit `vX.Y.Z-nirmata.N`.

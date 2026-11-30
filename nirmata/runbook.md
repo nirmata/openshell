@@ -209,6 +209,9 @@ openshell -g k8s sandbox create --workspace agents --name cli-write-check --deta
 
 The gateway rejects it: "this workspace is managed by another identity".
 
+To see who manages the workspace, run `openshell -g k8s workspace get agents`.
+The `Managers` line shows `mtls:openshell-k8s-controller`.
+
 ## Declare a sandbox
 
 A template supplies the image and environment, and a sandbox runs it. A

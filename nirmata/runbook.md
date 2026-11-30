@@ -35,6 +35,13 @@ You need:
   ```shell
   printf 'kind: Cluster\napiVersion: kind.x-k8s.io/v1alpha4\nnetworking:\n  disableDefaultCNI: true\n' | kind create cluster --name openshell --config - && cilium install --version 1.18.1 --wait
   ```
+- [cert-manager](https://cert-manager.io). The gateway chart uses it to keep a
+  CA that can issue the controller its own client certificate:
+
+  ```shell
+  kubectl apply -f https://github.com/cert-manager/cert-manager/releases/download/v1.18.2/cert-manager.yaml
+  kubectl -n cert-manager rollout status deployment
+  ```
 - [Agent Sandbox](https://github.com/kubernetes-sigs/agent-sandbox) v1.0.12 or
   later:
 
@@ -70,24 +77,30 @@ To pin a release, set it directly, such as `VERSION=0.1.11-nirmata.4`.
 
 ## Install the gateway
 
-List the identity that the controller connects with as the manager of
-workspace `agents`. This runbook uses the client certificate that the chart
-generates, `CN=openshell-client`:
+Install the gateway chart with cert-manager, and list the controller's
+identity, `CN=openshell-k8s-controller`, as the manager of workspace `agents`.
+You issue that certificate when you install the controller:
 
 ```shell
 cat > gateway-values.yaml <<'EOF'
+certManager:
+  enabled: true
 gatewayConfig:
   openshell.gateway:
     workspace_managers:
-      agents: ["mtls:openshell-client"]
+      agents: ["mtls:openshell-k8s-controller"]
 EOF
 helm install openshell oci://ghcr.io/nirmata/charts/openshell --version "$VERSION" \
   -f gateway-values.yaml --namespace openshell --create-namespace --wait --timeout 8m
 ```
 
-The chart stores that certificate in Secret `openshell-client-tls`. For
-production, issue the controller its own certificate from the gateway's client
-CA, list its CN here instead, and make it an admin of the workspace.
+The chart also creates a client certificate, `CN=openshell-client`, in Secret
+`openshell-client-tls`. You use it with the CLI, so the CLI can read workspace
+`agents` but can't change it. Never give the controller's certificate to a
+person or another tool: the gateway accepts changes from anyone who has it.
+
+Set the manager before the workspace has sandboxes, templates, or providers.
+The gateway refuses to start if the list changes while the workspace has any.
 
 ## Connect the CLI
 
@@ -132,15 +145,47 @@ it. To list sandboxes in every workspace, use `sandbox list --all-workspaces`.
 
 ## Install the controller
 
+Issue the controller its own client certificate from the gateway chart's CA
+issuer. It has the same `OU` role as the chart's client certificate:
+
+```shell
+kubectl apply -f - <<'EOF'
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: openshell-k8s-controller
+  namespace: openshell
+spec:
+  secretName: openshell-k8s-controller-tls
+  commonName: openshell-k8s-controller
+  subject:
+    organizationalUnits: [openshell-user]
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  usages: [client auth, digital signature, key encipherment]
+  issuerRef:
+    name: openshell-ca-issuer
+    kind: Issuer
+EOF
+kubectl -n openshell wait --for=condition=Ready certificate/openshell-k8s-controller
+```
+
 Run the controller in its own namespace. If it ran in `agents`, deleting that
 namespace would delete the controller before it could clean up the gateway
-sandboxes.
+sandboxes. Copy the certificate there, and install the controller:
 
 ```shell
 kubectl create namespace agents
 kubectl create namespace openshell-controller
+CTRL=$(mktemp -d)
+for f in ca.crt tls.crt tls.key; do
+  kubectl -n openshell get secret openshell-k8s-controller-tls \
+    -o "jsonpath={.data.${f//./\\.}}" | base64 -d > "$CTRL/$f"
+done
 kubectl -n openshell-controller create secret generic gateway-tls \
-  --from-file="$MTLS/ca.crt" --from-file="$MTLS/tls.crt" --from-file="$MTLS/tls.key"
+  --from-file="$CTRL/ca.crt" --from-file="$CTRL/tls.crt" --from-file="$CTRL/tls.key"
+rm -rf "$CTRL"
 helm install openshell-controller oci://ghcr.io/nirmata/charts/openshell-k8s-controller \
   --version "$VERSION" --namespace openshell-controller --wait \
   --set watchNamespace=agents \
@@ -152,6 +197,17 @@ kubectl -n openshell-controller logs deployment/openshell-controller-openshell-k
 
 The chart also installs the three CRDs. The log shows `acquired Lease` once
 the controller is running.
+
+When cert-manager renews the controller's certificate, copy it to Secret
+`gateway-tls` again. The controller reloads it without a restart.
+
+Check that the CLI can't change the workspace:
+
+```shell
+openshell -g k8s sandbox create --workspace agents --name cli-write-check --detach -- true
+```
+
+The gateway rejects it: "this workspace is managed by another identity".
 
 ## Declare a sandbox
 

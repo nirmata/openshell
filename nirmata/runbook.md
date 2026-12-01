@@ -230,9 +230,10 @@ Instead of `kubectl create rolebinding`, you can add the namespace to
 recreate a namespace, label it and create the RoleBinding again; with Argo CD,
 keep both in the application that creates the namespace.
 
-Within about 15 seconds, `openshell -g k8s workspace get team-b` shows the
-controller as its manager. Two namespaces can't share a workspace: resources
-in the one labeled later report `WorkspaceConflict`.
+The controller watches namespaces, so within a few seconds
+`openshell -g k8s workspace get team-b` shows the controller as its manager.
+Two namespaces can't share a workspace: the namespace created first keeps it,
+and resources in the other report `WorkspaceConflict`.
 
 ## Upgrade from 0.1.11-nirmata.1
 

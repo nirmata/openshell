@@ -220,7 +220,7 @@ let the controller read its Secrets:
 ```shell
 kubectl create namespace team-b
 kubectl label namespace team-b openshell.ai/workspace=team-b
-kubectl create rolebinding openshell-controller-openshell-k8s-controller -n team-b \
+kubectl create rolebinding openshell-controller-openshell-k8s-controller-secrets -n team-b \
   --clusterrole=openshell-controller-openshell-k8s-controller-openshell-controller-secrets \
   --serviceaccount=openshell-controller:openshell-controller-openshell-k8s-controller
 ```

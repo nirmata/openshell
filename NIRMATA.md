@@ -19,10 +19,10 @@ helm install openshell oci://ghcr.io/nirmata/charts/openshell --version VERSION 
   --namespace openshell --create-namespace
 helm install openshell-controller oci://ghcr.io/nirmata/charts/openshell-k8s-controller \
   --version VERSION --namespace openshell-controller --create-namespace \
-  --set watchNamespace=agents \
   --set gateway.url=https://openshell.openshell.svc:8080 \
-  --set gateway.workspace=agents \
-  --set gateway.tls.secretName=openshell-controller-tls
+  --set gateway.tls.secretName=openshell-controller-tls \
+  --set "secretsNamespaces={agents}"
+kubectl label namespace agents openshell.ai/workspace=agents
 ```
 
 [nirmata/runbook.md](nirmata/runbook.md) is the runbook to share with
@@ -47,6 +47,9 @@ one a single commit so the branch rebases cleanly.
 | Policy, providers, and `stopped` editable in place | Controller |
 | Raw manifests removed in favor of the chart | Packaging |
 | In-cluster runbook against a gateway built from the checkout | Tests |
+| Workspace managers shown in `workspace get` | Gateway, CLI |
+| Workspace provisioners that manage the workspaces they create | Gateway |
+| Namespaces that opt in with a label, admission policy, and readiness | Controller |
 | Nirmata images, charts, and release workflow | Fork only |
 | Gateway image built with vendored Z3 | Packaging |
 | Argo CD delivery check in the runbook | Tests |

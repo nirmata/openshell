@@ -11,13 +11,14 @@ runs the same steps against each release.
 
 - The **gateway** runs in namespace `openshell` and creates sandboxes as pods
   through Agent Sandbox.
-- The **controller** runs in namespace `openshell-controller`. It watches one
-  namespace, `agents` in this runbook, and applies the `OpenShellSandbox`,
-  `OpenShellSandboxTemplate`, and `OpenShellProvider` resources there to
-  gateway workspace `agents`.
-- The gateway lists the controller as the **workspace manager** of `agents`.
-  Only the manager can change the sandboxes, templates, and providers in that
-  workspace, so Kubernetes stays the source of truth.
+- The **controller** runs in namespace `openshell-controller`. It applies the
+  `OpenShellSandbox`, `OpenShellSandboxTemplate`, and `OpenShellProvider`
+  resources in each namespace labeled `openshell.ai/workspace=<workspace>` to
+  that gateway workspace, and creates the workspace. This runbook uses
+  namespace and workspace `agents`.
+- The gateway makes the controller the **workspace manager** of each
+  workspace it creates. Only the manager can change the sandboxes, templates,
+  and providers in that workspace, so Kubernetes stays the source of truth.
 
 ## Before you start
 
@@ -78,8 +79,9 @@ To pin a release, set it directly, such as `VERSION=0.1.11-nirmata.4`.
 ## Install the gateway
 
 Install the gateway chart with cert-manager, and list the controller's
-identity, `CN=openshell-k8s-controller`, as the manager of workspace `agents`.
-You issue that certificate when you install the controller:
+identity, `CN=openshell-k8s-controller`, as a workspace provisioner, so it
+becomes the manager of each workspace it creates. You issue that certificate
+when you install the controller:
 
 ```shell
 cat > gateway-values.yaml <<'EOF'
@@ -87,8 +89,7 @@ certManager:
   enabled: true
 gatewayConfig:
   openshell.gateway:
-    workspace_managers:
-      agents: ["mtls:openshell-k8s-controller"]
+    workspace_provisioners: ["mtls:openshell-k8s-controller"]
 EOF
 helm install openshell oci://ghcr.io/nirmata/charts/openshell --version "$VERSION" \
   -f gateway-values.yaml --namespace openshell --create-namespace --wait --timeout 8m
@@ -98,9 +99,6 @@ The chart also creates a client certificate, `CN=openshell-client`, in Secret
 `openshell-client-tls`. You use it with the CLI, so the CLI can read workspace
 `agents` but can't change it. Never give the controller's certificate to a
 person or another tool: the gateway accepts changes from anyone who has it.
-
-Set the manager before the workspace has sandboxes, templates, or providers.
-The gateway refuses to start if the list changes while the workspace has any.
 
 ## Connect the CLI
 
@@ -112,7 +110,7 @@ kubectl -n openshell port-forward svc/openshell 18080:8080
 ```
 
 Back in the first terminal, register the gateway as `k8s` with the chart's
-client certificate, and create the workspace:
+client certificate:
 
 ```shell
 MTLS=~/.config/openshell/gateways/k8s/mtls
@@ -124,7 +122,6 @@ done
 OPENSHELL_LOCAL_TLS_DIR=/nonexistent \
   openshell gateway add https://127.0.0.1:18080 --local --name k8s
 openshell -g k8s status
-openshell -g k8s workspace create --name agents
 ```
 
 `status` shows `Status: Connected`. `OPENSHELL_LOCAL_TLS_DIR=/nonexistent`
@@ -177,6 +174,7 @@ sandboxes. Copy the certificate there, and install the controller:
 
 ```shell
 kubectl create namespace agents
+kubectl label namespace agents openshell.ai/workspace=agents
 kubectl create namespace openshell-controller
 CTRL=$(mktemp -d)
 for f in ca.crt tls.crt tls.key; do
@@ -188,15 +186,17 @@ kubectl -n openshell-controller create secret generic gateway-tls \
 rm -rf "$CTRL"
 helm install openshell-controller oci://ghcr.io/nirmata/charts/openshell-k8s-controller \
   --version "$VERSION" --namespace openshell-controller --wait \
-  --set watchNamespace=agents \
   --set gateway.url=https://openshell.openshell.svc:8080 \
-  --set gateway.workspace=agents \
-  --set gateway.tls.secretName=gateway-tls
+  --set gateway.tls.secretName=gateway-tls \
+  --set "secretsNamespaces={agents}"
 kubectl -n openshell-controller logs deployment/openshell-controller-openshell-k8s-controller
 ```
 
-The chart also installs the three CRDs. The log shows `acquired Lease` once
-the controller is running.
+The label opts namespace `agents` in and names its workspace, and
+`secretsNamespaces` lets the controller read provider Secrets there. The chart
+also installs the three CRDs and an admission policy that rejects OpenShell
+resources in namespaces without the label. The log shows `acquired Lease`
+and `created workspace agents` once the controller is running.
 
 When cert-manager renews the controller's certificate, copy it to Secret
 `gateway-tls` again. The controller reloads it without a restart.
@@ -211,6 +211,47 @@ The gateway rejects it: "this workspace is managed by another identity".
 
 To see who manages the workspace, run `openshell -g k8s workspace get agents`.
 The `Managers` line shows `mtls:openshell-k8s-controller`.
+
+## Add a namespace
+
+Each team can have its own namespace and workspace. Label the namespace, and
+let the controller read its Secrets:
+
+```shell
+kubectl create namespace team-b
+kubectl label namespace team-b openshell.ai/workspace=team-b
+kubectl create rolebinding openshell-controller-openshell-k8s-controller -n team-b \
+  --clusterrole=openshell-controller-openshell-k8s-controller-openshell-controller-secrets \
+  --serviceaccount=openshell-controller:openshell-controller-openshell-k8s-controller
+```
+
+Instead of `kubectl create rolebinding`, you can add the namespace to
+`secretsNamespaces` and upgrade the controller release. If you delete and
+recreate a namespace, label it and create the RoleBinding again; with Argo CD,
+keep both in the application that creates the namespace.
+
+Within about 15 seconds, `openshell -g k8s workspace get team-b` shows the
+controller as its manager. Two namespaces can't share a workspace: resources
+in the one labeled later report `WorkspaceConflict`.
+
+## Upgrade from 0.1.11-nirmata.1
+
+Releases after `0.1.11-nirmata.1` drop the controller's `watchNamespace` and
+`gateway.workspace` values, and the chart refuses to render with them.
+
+1. Keep `workspace_managers` for `agents` in the gateway values, because the
+   workspace already has objects, and add `workspace_provisioners` for new
+   namespaces. Upgrade the gateway.
+2. Label the namespace: `kubectl label namespace agents openshell.ai/workspace=agents`.
+3. Upgrade the controller with the new values, not `--reuse-values`:
+
+   ```shell
+   helm upgrade openshell-controller oci://ghcr.io/nirmata/charts/openshell-k8s-controller \
+     --version "$VERSION" --namespace openshell-controller --wait \
+     --set gateway.url=https://openshell.openshell.svc:8080 \
+     --set gateway.tls.secretName=gateway-tls \
+     --set "secretsNamespaces={agents}"
+   ```
 
 ## Declare a sandbox
 
@@ -398,7 +439,11 @@ need to act:
 | `SecretNotFound` | Create the Secret and key that the provider's `secretKeyRef` names. |
 | `PolicyInvalid` | Fix `spec.policy`; the gateway rejected it. |
 | `UpdateRejected` | The gateway refused a change to `policy` or `providers`. Correct the spec. |
-| `CreateRejected`, `PublishRejected`, `ProviderRejected` | Check that `workspace_managers` lists the controller's certificate CN for this workspace. |
+| `CreateRejected`, `PublishRejected`, `ProviderRejected` | Run `openshell -g k8s workspace get <workspace>` and check that `Managers` lists the controller's certificate CN. |
+| `SecretsForbidden` | Create the Secrets RoleBinding in the namespace. See [Add a namespace](#add-a-namespace). |
+| `WorkspaceConflict` | Another namespace, labeled earlier, uses this workspace. Change this namespace's `openshell.ai/workspace` label. |
+| `WorkspaceUnavailable` | The controller can't create the workspace. Check the controller log and that `workspace_provisioners` lists its certificate CN. |
+| `NamespaceNotEnabled` | The namespace lost its `openshell.ai/workspace` label. Label it again. |
 | `NameCollision` | A gateway object with this name exists, and the controller didn't create it. Rename the resource. |
 | `IdentityMismatch` | The gateway sandbox with this name was replaced outside the controller. Delete and recreate the resource. |
 

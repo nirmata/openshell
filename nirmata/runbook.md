@@ -214,8 +214,9 @@ The `Managers` line shows `mtls:openshell-k8s-controller`.
 
 ## Add a namespace
 
-Each team can have its own namespace and workspace. Label the namespace, and
-let the controller read its Secrets:
+Each team can have its own namespace and workspace. Label the namespace. If
+its providers reference Secrets, also let the controller read them; a namespace
+without such providers needs no RoleBinding:
 
 ```shell
 kubectl create namespace team-b
@@ -227,7 +228,7 @@ kubectl create rolebinding openshell-controller-openshell-k8s-controller-secrets
 
 Instead of `kubectl create rolebinding`, you can add the namespace to
 `secretsNamespaces` and upgrade the controller release. If you delete and
-recreate a namespace, label it and create the RoleBinding again; with Argo CD,
+recreate a namespace, label it and create any RoleBinding again; with Argo CD,
 keep both in the application that creates the namespace.
 
 The controller watches namespaces, so within a few seconds

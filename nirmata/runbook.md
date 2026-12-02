@@ -283,7 +283,7 @@ spec:
     name: demo-agent
 EOF
 kubectl -n agents wait --for=condition=Ready ossbxt/demo-agent --timeout=120s
-kubectl -n agents wait --for=condition=Ready ossbx/support-agent --timeout=400s
+kubectl -n agents wait --for=condition=Available ossbx/support-agent --timeout=400s
 kubectl -n agents get ossbxt,ossbx
 ```
 
@@ -367,11 +367,12 @@ data:
     hs = { status = "Progressing", message = "Waiting for the controller" }
     if obj.status ~= nil and obj.status.observedGeneration == obj.metadata.generation then
       for _, condition in ipairs(obj.status.conditions or {}) do
-        if condition.type == "Ready" then
+        if condition.type == "Available" then
           hs.message = condition.message
           if condition.status == "True" then
             hs.status = "Healthy"
-          elseif obj.status.phase == "Blocked" then
+          elseif obj.status.phase == "Blocked" or condition.reason == "CrashLooping"
+              or condition.reason == "EndpointUnreachable" or condition.reason == "GatewayNotReady" then
             hs.status = "Degraded"
           end
         end

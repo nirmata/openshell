@@ -172,7 +172,7 @@ spec:
 EOF
 kubectl wait --for=condition=Ready osprov/github -n agents --timeout=60s
 kubectl wait --for=condition=Ready ossbxt/demo-agent -n agents --timeout=60s
-kubectl wait --for=condition=Ready ossbx/support-agent -n agents --timeout=300s
+kubectl wait --for=condition=Available ossbx/support-agent -n agents --timeout=300s
 kubectl get osprov,ossbxt,ossbx -n agents
 ```
 
@@ -627,11 +627,12 @@ data:
     hs = { status = "Progressing", message = "Waiting for the controller" }
     if obj.status ~= nil and obj.status.observedGeneration == obj.metadata.generation then
       for _, condition in ipairs(obj.status.conditions or {}) do
-        if condition.type == "Ready" then
+        if condition.type == "Available" then
           hs.message = condition.message
           if condition.status == "True" then
             hs.status = "Healthy"
-          elseif obj.status.phase == "Blocked" then
+          elseif obj.status.phase == "Blocked" or condition.reason == "CrashLooping"
+              or condition.reason == "EndpointUnreachable" or condition.reason == "GatewayNotReady" then
             hs.status = "Degraded"
           end
         end
@@ -640,8 +641,8 @@ data:
     return hs
 ```
 
-A stopped or suspended sandbox stays `Ready`, so sleep and wake never change
-the application's health. Then point an Application at the Git path or chart
+The check reads `Available`. A stopped or suspended sandbox stays `Available`,
+so sleep and wake never change the application's health. Then point an Application at the Git path or chart
 that holds your resources, with namespace `agents` as its destination:
 
 ```yaml

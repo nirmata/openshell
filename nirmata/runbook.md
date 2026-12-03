@@ -4,8 +4,13 @@ This runbook installs the Nirmata build of OpenShell on a Kubernetes cluster
 and runs agent sandboxes declared as Kubernetes resources. It takes about 15
 minutes on a cluster that meets the requirements.
 
-The in-cluster runbook, `tasks/scripts/demo-k8s-controller-in-cluster.sh`,
-runs the same steps against each release.
+To run these steps against a release in a kind cluster and check each one,
+use the example script:
+
+```shell
+E2E_RELEASE="$VERSION" E2E_CHART_REPO=oci://ghcr.io/nirmata/charts \
+  examples/kubernetes-sandbox-crd/demo.sh
+```
 
 ## How it fits together
 

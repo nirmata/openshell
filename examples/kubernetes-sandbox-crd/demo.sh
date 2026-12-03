@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 #
-# Part 3 of examples/kubernetes-sandbox-crd: installs everything in one kind
+# Runs the walkthrough in README.md: installs everything in one kind
 # cluster and checks it, following the runbook's steps:
 #   1. Create a kind cluster with Cilium as the CNI, so NetworkPolicy is
 #      enforced, and install cert-manager and the Agent Sandbox controller.
@@ -32,10 +32,10 @@
 #   E2E_CLUSTER            kind cluster name (default: openshell-e2e)
 #   E2E_PORT               local port for the gateway port-forward (default: 18080)
 #   E2E_RELEASE            install the published gateway and controller charts
-#                          at this version, such as 0.1.11-nirmata.rc1, from
+#                          at this version, such as 0.1.11, from
 #                          E2E_CHART_REPO. Unset (default): build both images
 #                          and use the charts from this checkout.
-#   E2E_CHART_REPO         chart repository (default: oci://ghcr.io/nirmata/charts)
+#   E2E_CHART_REPO         chart repository (default: oci://quay.io/ai-openshell/charts)
 #   E2E_UPSTREAM_IMAGE_TAG sandbox and supervisor image tag without E2E_RELEASE
 #                          (default: the upstream commit this checkout is based
 #                          on, from remote upstream)
@@ -53,7 +53,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CLUSTER="${E2E_CLUSTER:-openshell-e2e}"
 PORT="${E2E_PORT:-18080}"
 RELEASE_VERSION="${E2E_RELEASE:-}"
-CHART_REPO="${E2E_CHART_REPO:-oci://ghcr.io/nirmata/charts}"
+CHART_REPO="${E2E_CHART_REPO:-oci://quay.io/ai-openshell/charts}"
 CILIUM_VERSION="${E2E_CILIUM_VERSION:-1.18.1}"
 AGENT_SANDBOX_VERSION="${E2E_AGENT_SANDBOX_VERSION:-v1.0.12}"
 CERT_MANAGER_VERSION="${E2E_CERT_MANAGER_VERSION:-v1.18.2}"

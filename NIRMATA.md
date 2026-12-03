@@ -92,7 +92,7 @@ Before tagging, run the in-cluster runbook, which builds the gateway and
 controller from the checkout:
 
 ```shell
-E2E_ARGOCD=1 bash tasks/scripts/demo-k8s-controller-in-cluster.sh
+E2E_ARGOCD=1 bash examples/kubernetes-sandbox-crd/demo.sh
 ```
 
 ## Sync with upstream
@@ -104,7 +104,7 @@ git fetch upstream
 git checkout main && git merge --ff-only upstream/main && git push origin main
 git checkout nirmata/main && git rebase main
 cargo test -p openshell-k8s-controller
-E2E_ARGOCD=1 bash tasks/scripts/demo-k8s-controller-in-cluster.sh
+E2E_ARGOCD=1 bash examples/kubernetes-sandbox-crd/demo.sh
 git push --force-with-lease origin nirmata/main
 ```
 

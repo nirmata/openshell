@@ -309,7 +309,11 @@ and adds it to the sandbox's outbound requests to that service.
 
 The gateway needs the GitHub provider profile before it accepts a `github`
 provider, so import it first. Then create the Secret and the provider, and
-attach the provider to the running sandbox:
+attach the provider to the running sandbox.
+
+`YOUR_TOKEN` is a placeholder, so these steps work without a GitHub account.
+In a real deployment, replace it with a GitHub token, and create the Secret
+from your secret manager instead of the command line:
 
 ```shell
 curl -fsSLO "https://raw.githubusercontent.com/nirmata/openshell/v$VERSION/providers/github.yaml"
@@ -333,6 +337,19 @@ kubectl -n agents wait --for=condition=Ready osprov/github --timeout=120s
 kubectl -n agents patch ossbx support-agent --type=merge -p '{"spec":{"providers":["github"]}}'
 kubectl -n agents wait --for=jsonpath='{.status.applied.providers[0]}'=github ossbx/support-agent --timeout=120s
 ```
+
+Check that the agent sees a placeholder instead of the token:
+
+```shell
+NAME=$(kubectl -n agents get ossbx support-agent -o jsonpath='{.status.sandboxName}')
+openshell -g k8s sandbox exec "$NAME" --workspace agents --no-tty -- printenv GITHUB_TOKEN
+```
+
+The output is an opaque placeholder, not the value in the Secret. The
+gateway replaces the placeholder with the real token only in requests that
+`gh` or `git` send to `api.github.com` and `github.com`. This walkthrough's
+image includes neither, so it never sends the token. To use it, build the
+template's image with `gh` or `git` and a real token in the Secret.
 
 To attach the provider when you create a sandbox, add `providers: [github]`
 to its spec instead.

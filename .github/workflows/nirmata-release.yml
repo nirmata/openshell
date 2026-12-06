@@ -97,7 +97,7 @@ jobs:
           # --locked: the version change updates the workspace entries in
           # Cargo.lock; dependencies stay at their locked versions.
           # The gateway image also carries the Docker and Podman drivers.
-          binaries=(openshell-gateway openshell-driver-docker openshell-driver-podman openshell-k8s-controller)
+          binaries=(openshell-gateway openshell-driver-docker openshell-driver-podman openshell-sandbox-controller)
           cargo build --release "${binaries[@]/#/--package=}" --features openshell-gateway/vendored-z3
           install -d "deploy/docker/.build/prebuilt-binaries/${ARCH}"
           install -m 0755 "${binaries[@]/#/target/release/}" "deploy/docker/.build/prebuilt-binaries/${ARCH}/"
@@ -115,12 +115,12 @@ jobs:
           # A binary built without zig links libgcc_s, so the controller
           # needs the distroless cc base.
           cc_base=gcr.io/distroless/cc-debian13@sha256:532c7a94f9e96ba9db75eb9388f4227751131c7cb0a411d1a8521af4096135de
-          for component in gateway k8s-controller; do
+          for component in gateway sandbox-controller; do
             docker buildx build --builder openshell \
               --platform "linux/${ARCH}" \
               --file "deploy/docker/Dockerfile.${component}" \
               --target "${component}" \
-              --build-arg "K8S_CONTROLLER_BASE_IMAGE=${cc_base}" \
+              --build-arg "SANDBOX_CONTROLLER_BASE_IMAGE=${cc_base}" \
               --tag "${REGISTRY}/${component}:${VERSION}-${ARCH}" \
               --provenance=mode=min \
               --push .
@@ -141,7 +141,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Create multi-arch tags
         run: |
-          for component in gateway k8s-controller; do
+          for component in gateway sandbox-controller; do
             docker buildx imagetools create \
               --tag "${REGISTRY}/${component}:${VERSION}" \
               "${REGISTRY}/${component}:${VERSION}-amd64" \
@@ -168,7 +168,7 @@ jobs:
           BASE: ${{ needs.version.outputs.base }}
         run: |
           gateway=deploy/helm/openshell
-          controller=deploy/helm/openshell-k8s-controller
+          controller=deploy/helm/openshell-sandbox-controller
           for chart in "${gateway}" "${controller}"; do
             yq -i ".version = \"${VERSION}\" | .appVersion = \"${VERSION}\"" "${chart}/Chart.yaml"
           done
@@ -221,9 +221,9 @@ jobs:
           | Artifact | Location |
           |---|---|
           | Gateway image | \`${REGISTRY#ghcr.io/}/gateway:${VERSION}\` on ghcr.io |
-          | Controller image | \`${REGISTRY#ghcr.io/}/k8s-controller:${VERSION}\` on ghcr.io |
+          | Controller image | \`${REGISTRY#ghcr.io/}/sandbox-controller:${VERSION}\` on ghcr.io |
           | Gateway chart | \`${CHARTS}/openshell --version ${VERSION}\` |
-          | Controller chart | \`${CHARTS}/openshell-k8s-controller --version ${VERSION}\` |
+          | Controller chart | \`${CHARTS}/openshell-sandbox-controller --version ${VERSION}\` |
 
           To install it, follow [the runbook](https://github.com/${GH_REPO}/blob/v${VERSION}/nirmata/runbook.md) with \`VERSION=${VERSION}\`.
           EOF

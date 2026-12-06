@@ -17,7 +17,7 @@ upstream's, for the commit this fork is based on.
 ```shell
 helm install openshell oci://ghcr.io/nirmata/charts/openshell --version VERSION \
   --namespace openshell --create-namespace
-helm install openshell-controller oci://ghcr.io/nirmata/charts/openshell-k8s-controller \
+helm install openshell-controller oci://ghcr.io/nirmata/charts/openshell-sandbox-controller \
   --version VERSION --namespace openshell-controller --create-namespace \
   --set gateway.url=https://openshell.openshell.svc:8080 \
   --set gateway.tls.secretName=openshell-controller-tls \
@@ -29,7 +29,7 @@ kubectl label namespace agents openshell.ai/workspace=agents
 operators.
 [examples/kubernetes-sandbox-crd](examples/kubernetes-sandbox-crd/README.md)
 walks through the whole setup, and
-[deploy/helm/openshell-k8s-controller](deploy/helm/openshell-k8s-controller/README.md)
+[deploy/helm/openshell-sandbox-controller](deploy/helm/openshell-sandbox-controller/README.md)
 lists the controller chart's values.
 
 ## Patches
@@ -103,7 +103,7 @@ E2E_ARGOCD=1 bash examples/kubernetes-sandbox-crd/demo.sh
 git fetch upstream
 git checkout main && git merge --ff-only upstream/main && git push origin main
 git checkout nirmata/main && git rebase main
-cargo test -p openshell-k8s-controller
+cargo test -p openshell-sandbox-controller
 E2E_ARGOCD=1 bash examples/kubernetes-sandbox-crd/demo.sh
 git push --force-with-lease origin nirmata/main
 ```

@@ -84,7 +84,7 @@ To pin a release, set it directly, such as `VERSION=0.1.11-nirmata.4`.
 ## Install the gateway
 
 Install the gateway chart with cert-manager, and list the controller's
-identity, `CN=openshell-k8s-controller`, as a workspace provisioner, so it
+identity, `CN=openshell-sandbox-controller`, as a workspace provisioner, so it
 becomes the manager of each workspace it creates. You issue that certificate
 when you install the controller:
 
@@ -94,7 +94,7 @@ certManager:
   enabled: true
 gatewayConfig:
   openshell.gateway:
-    workspace_provisioners: ["mtls:openshell-k8s-controller"]
+    workspace_provisioners: ["mtls:openshell-sandbox-controller"]
 EOF
 helm install openshell oci://ghcr.io/nirmata/charts/openshell --version "$VERSION" \
   -f gateway-values.yaml --namespace openshell --create-namespace --wait --timeout 8m
@@ -155,11 +155,11 @@ kubectl apply -f - <<'EOF'
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
-  name: openshell-k8s-controller
+  name: openshell-sandbox-controller
   namespace: openshell
 spec:
-  secretName: openshell-k8s-controller-tls
-  commonName: openshell-k8s-controller
+  secretName: openshell-sandbox-controller-tls
+  commonName: openshell-sandbox-controller
   subject:
     organizationalUnits: [openshell-user]
   privateKey:
@@ -170,7 +170,7 @@ spec:
     name: openshell-ca-issuer
     kind: Issuer
 EOF
-kubectl -n openshell wait --for=condition=Ready certificate/openshell-k8s-controller
+kubectl -n openshell wait --for=condition=Ready certificate/openshell-sandbox-controller
 ```
 
 Run the controller in its own namespace. If it ran in `agents`, deleting that
@@ -183,18 +183,18 @@ kubectl label namespace agents openshell.ai/workspace=agents
 kubectl create namespace openshell-controller
 CTRL=$(mktemp -d)
 for f in ca.crt tls.crt tls.key; do
-  kubectl -n openshell get secret openshell-k8s-controller-tls \
+  kubectl -n openshell get secret openshell-sandbox-controller-tls \
     -o "jsonpath={.data.${f//./\\.}}" | base64 -d > "$CTRL/$f"
 done
 kubectl -n openshell-controller create secret generic gateway-tls \
   --from-file="$CTRL/ca.crt" --from-file="$CTRL/tls.crt" --from-file="$CTRL/tls.key"
 rm -rf "$CTRL"
-helm install openshell-controller oci://ghcr.io/nirmata/charts/openshell-k8s-controller \
+helm install openshell-controller oci://ghcr.io/nirmata/charts/openshell-sandbox-controller \
   --version "$VERSION" --namespace openshell-controller --wait \
   --set gateway.url=https://openshell.openshell.svc:8080 \
   --set gateway.tls.secretName=gateway-tls \
   --set "secretsNamespaces={agents}"
-kubectl -n openshell-controller logs deployment/openshell-controller-openshell-k8s-controller
+kubectl -n openshell-controller logs deployment/openshell-controller-openshell-sandbox-controller
 ```
 
 The label opts namespace `agents` in and names its workspace, and
@@ -215,7 +215,7 @@ openshell -g k8s sandbox create --workspace agents --name cli-write-check --deta
 The gateway rejects it: "this workspace is managed by another identity".
 
 To see who manages the workspace, run `openshell -g k8s workspace get agents`.
-The `Managers` line shows `mtls:openshell-k8s-controller`.
+The `Managers` line shows `mtls:openshell-sandbox-controller`.
 
 ## Add a namespace
 
@@ -226,9 +226,9 @@ without such providers needs no RoleBinding:
 ```shell
 kubectl create namespace team-b
 kubectl label namespace team-b openshell.ai/workspace=team-b
-kubectl create rolebinding openshell-controller-openshell-k8s-controller-secrets -n team-b \
-  --clusterrole=openshell-controller-openshell-k8s-controller-openshell-controller-secrets \
-  --serviceaccount=openshell-controller:openshell-controller-openshell-k8s-controller
+kubectl create rolebinding openshell-controller-openshell-sandbox-controller-secrets -n team-b \
+  --clusterrole=openshell-controller-openshell-sandbox-controller-openshell-controller-secrets \
+  --serviceaccount=openshell-controller:openshell-controller-openshell-sandbox-controller
 ```
 
 Instead of `kubectl create rolebinding`, you can add the namespace to
@@ -240,6 +240,40 @@ The controller watches namespaces, so within a few seconds
 `openshell -g k8s workspace get team-b` shows the controller as its manager.
 Two namespaces can't share a workspace: the namespace created first keeps it,
 and resources in the other report `WorkspaceConflict`.
+
+## Upgrade from 0.1.11-nirmata.2
+
+Releases after `0.1.11-nirmata.2` rename the controller's chart and image from
+`openshell-k8s-controller` to `openshell-sandbox-controller`. Upgrade the
+existing release to the new chart. Helm replaces the controller's Deployment,
+ServiceAccount, and RBAC, and keeps the CRDs and your resources.
+
+Keep the controller's existing certificate in Secret `gateway-tls`. The
+gateway recorded its CN, `openshell-k8s-controller`, as the manager of each
+workspace the controller created, so a certificate with the new CN can't
+change those workspaces. Keep `mtls:openshell-k8s-controller` in the gateway's
+`workspace_provisioners` too.
+
+1. Stop the old controller, so that two controllers never run at once:
+
+   ```shell
+   kubectl -n openshell-controller scale deployment \
+     openshell-controller-openshell-k8s-controller --replicas=0
+   ```
+
+2. Upgrade the release to the new chart:
+
+   ```shell
+   helm upgrade openshell-controller oci://ghcr.io/nirmata/charts/openshell-sandbox-controller \
+     --version "$VERSION" --namespace openshell-controller --wait \
+     --set gateway.url=https://openshell.openshell.svc:8080 \
+     --set gateway.tls.secretName=gateway-tls \
+     --set "secretsNamespaces={agents}"
+   ```
+
+3. Recreate each RoleBinding that you created with `kubectl create rolebinding`
+   in [Add a namespace](#add-a-namespace). They name the old ClusterRole and
+   ServiceAccount. Namespaces in `secretsNamespaces` need no change.
 
 ## Upgrade from 0.1.11-nirmata.1
 
@@ -253,7 +287,7 @@ Releases after `0.1.11-nirmata.1` drop the controller's `watchNamespace` and
 3. Upgrade the controller with the new values, not `--reuse-values`:
 
    ```shell
-   helm upgrade openshell-controller oci://ghcr.io/nirmata/charts/openshell-k8s-controller \
+   helm upgrade openshell-controller oci://ghcr.io/nirmata/charts/openshell-sandbox-controller \
      --version "$VERSION" --namespace openshell-controller --wait \
      --set gateway.url=https://openshell.openshell.svc:8080 \
      --set gateway.tls.secretName=gateway-tls \
@@ -450,7 +484,7 @@ Start with the resource's status and the controller log:
 
 ```shell
 kubectl -n agents get ossbx support-agent -o jsonpath='{.status.phase} {.status.reason}{"\n"}'
-kubectl -n openshell-controller logs deployment/openshell-controller-openshell-k8s-controller
+kubectl -n openshell-controller logs deployment/openshell-controller-openshell-sandbox-controller
 ```
 
 `Progressing` means the controller is retrying by itself. `Blocked` means you

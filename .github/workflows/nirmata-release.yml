@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 #
-# Publishes the Nirmata build: the gateway and Kubernetes controller images,
-# both Helm charts, and a GitHub release. The sandbox and supervisor are
+# Publishes the Nirmata build: the gateway image, its Helm chart, and a GitHub
+# release. The Kubernetes controller is released from
+# nirmata/openshell-kubernetes-controllers. The sandbox and supervisor are
 # unchanged from upstream, so the gateway chart pins upstream's images for the
 # commit this branch is based on.
 #
@@ -87,7 +88,7 @@ jobs:
       - name: Set the version
         run: sed -i "s/^version = \"0\\.0\\.0\"$/version = \"${VERSION}\"/" Cargo.toml
 
-      - name: Build the gateway and controller
+      - name: Build the gateway
         env:
           GIT_DIR: /nonexistent
           OPENSHELL_IMAGE_TAG: ${{ needs.version.outputs.base }}
@@ -97,7 +98,7 @@ jobs:
           # --locked: the version change updates the workspace entries in
           # Cargo.lock; dependencies stay at their locked versions.
           # The gateway image also carries the Docker and Podman drivers.
-          binaries=(openshell-gateway openshell-driver-docker openshell-driver-podman openshell-sandbox-controller)
+          binaries=(openshell-gateway openshell-driver-docker openshell-driver-podman)
           cargo build --release "${binaries[@]/#/--package=}" --features openshell-gateway/vendored-z3
           install -d "deploy/docker/.build/prebuilt-binaries/${ARCH}"
           install -m 0755 "${binaries[@]/#/target/release/}" "deploy/docker/.build/prebuilt-binaries/${ARCH}/"
@@ -110,21 +111,15 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push ${{ matrix.arch }} images
+      - name: Build and push the ${{ matrix.arch }} gateway image
         run: |
-          # A binary built without zig links libgcc_s, so the controller
-          # needs the distroless cc base.
-          cc_base=gcr.io/distroless/cc-debian13@sha256:532c7a94f9e96ba9db75eb9388f4227751131c7cb0a411d1a8521af4096135de
-          for component in gateway sandbox-controller; do
-            docker buildx build --builder openshell \
-              --platform "linux/${ARCH}" \
-              --file "deploy/docker/Dockerfile.${component}" \
-              --target "${component}" \
-              --build-arg "SANDBOX_CONTROLLER_BASE_IMAGE=${cc_base}" \
-              --tag "${REGISTRY}/${component}:${VERSION}-${ARCH}" \
-              --provenance=mode=min \
-              --push .
-          done
+          docker buildx build --builder openshell \
+            --platform "linux/${ARCH}" \
+            --file deploy/docker/Dockerfile.gateway \
+            --target gateway \
+            --tag "${REGISTRY}/gateway:${VERSION}-${ARCH}" \
+            --provenance=mode=min \
+            --push .
 
   manifests:
     needs: [version, images]
@@ -139,14 +134,12 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Create multi-arch tags
+      - name: Create the multi-arch tag
         run: |
-          for component in gateway sandbox-controller; do
-            docker buildx imagetools create \
-              --tag "${REGISTRY}/${component}:${VERSION}" \
-              "${REGISTRY}/${component}:${VERSION}-amd64" \
-              "${REGISTRY}/${component}:${VERSION}-arm64"
-          done
+          docker buildx imagetools create \
+            --tag "${REGISTRY}/gateway:${VERSION}" \
+            "${REGISTRY}/gateway:${VERSION}-amd64" \
+            "${REGISTRY}/gateway:${VERSION}-arm64"
 
   charts:
     needs: [version, manifests]
@@ -163,15 +156,12 @@ jobs:
 
       - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
 
-      - name: Package the charts
+      - name: Package the chart
         env:
           BASE: ${{ needs.version.outputs.base }}
         run: |
           gateway=deploy/helm/openshell
-          controller=deploy/helm/openshell-sandbox-controller
-          for chart in "${gateway}" "${controller}"; do
-            yq -i ".version = \"${VERSION}\" | .appVersion = \"${VERSION}\"" "${chart}/Chart.yaml"
-          done
+          yq -i ".version = \"${VERSION}\" | .appVersion = \"${VERSION}\"" "${gateway}/Chart.yaml"
           # The Nirmata gateway image; upstream's sandbox and supervisor
           # images for the base commit.
           yq -i "
@@ -181,9 +171,8 @@ jobs:
             .supervisor.image.tag = \"${BASE}\"
           " "${gateway}/values.yaml"
           helm package "${gateway}" --destination dist
-          helm package "${controller}" --destination dist
 
-      - name: Push the charts
+      - name: Push the chart
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ACTOR: ${{ github.actor }}
@@ -193,7 +182,7 @@ jobs:
             helm push "${package}" "${CHARTS}"
           done
 
-  # Published last, so a release only exists once its images and charts do.
+  # Published last, so a release only exists once its image and chart do.
   # The runbook finds the version to install from these releases.
   release:
     needs: [version, charts]
@@ -221,9 +210,7 @@ jobs:
           | Artifact | Location |
           |---|---|
           | Gateway image | \`${REGISTRY#ghcr.io/}/gateway:${VERSION}\` on ghcr.io |
-          | Controller image | \`${REGISTRY#ghcr.io/}/sandbox-controller:${VERSION}\` on ghcr.io |
           | Gateway chart | \`${CHARTS}/openshell --version ${VERSION}\` |
-          | Controller chart | \`${CHARTS}/openshell-sandbox-controller --version ${VERSION}\` |
 
           To install it, follow [the runbook](https://github.com/${GH_REPO}/blob/v${VERSION}/nirmata/runbook.md) with \`VERSION=${VERSION}\`.
           EOF

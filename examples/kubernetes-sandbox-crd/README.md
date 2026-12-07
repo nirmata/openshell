@@ -1,8 +1,9 @@
 # Run OpenShell sandboxes from Kubernetes
 
-This walkthrough builds OpenShell from your checkout, installs it on a kind
-cluster, and runs agent sandboxes declared as Kubernetes resources. It takes
-about 30 minutes, most of it building images.
+This walkthrough builds the OpenShell gateway from your checkout, installs it
+and the released Kubernetes controller on a kind cluster, and runs agent
+sandboxes declared as Kubernetes resources. It takes about 30 minutes, most of
+it building the gateway image.
 
 [`demo.sh`](demo.sh) runs the same steps, checks each result, and deletes the
 cluster. Add `DEMO_PAUSE=1` to pause between steps when you present,
@@ -12,6 +13,12 @@ the cluster:
 ```shell
 DEMO_PAUSE=1 examples/kubernetes-sandbox-crd/demo.sh
 ```
+
+The script installs controller chart version `E2E_CONTROLLER_VERSION`, 0.1.0 by
+default. To test unreleased controller changes, set `E2E_CONTROLLER_REPO` to a
+checkout of
+[nirmata/openshell-kubernetes-controllers](https://github.com/nirmata/openshell-kubernetes-controllers):
+the script builds its image and installs its chart instead.
 
 | File | Purpose |
 |---|---|
@@ -83,7 +90,7 @@ kubectl -n agent-sandbox-system rollout status deployment
 Build the gateway image and load it into the cluster:
 
 ```shell
-COMPONENT=gateway IMAGE_TAG=demo tasks/scripts/build-sandbox-controller-image.sh
+IMAGE_TAG=demo tasks/scripts/build-gateway-image.sh
 kind load docker-image openshell/gateway:demo --name openshell
 ```
 
@@ -185,8 +192,10 @@ kubectl -n openshell wait --for=condition=Ready certificate/openshell-sandbox-co
 
 Run the controller in its own namespace. If it ran in `agents`, deleting that
 namespace would delete the controller before it could clean up the gateway
-sandboxes. Copy the certificate there, then build, load, and install the
-controller:
+sandboxes. Copy the certificate there, and install the controller chart from
+[nirmata/openshell-kubernetes-controllers](https://github.com/nirmata/openshell-kubernetes-controllers).
+Its versions are listed on the chart's
+[package page](https://github.com/orgs/nirmata/packages/container/package/openshell-kubernetes-controllers%2Fcharts%2Fopenshell-sandbox-controller):
 
 ```shell
 kubectl create namespace agents
@@ -201,12 +210,10 @@ kubectl -n openshell-controller create secret generic gateway-tls \
   --from-file="$CTRL/ca.crt" --from-file="$CTRL/tls.crt" --from-file="$CTRL/tls.key"
 rm -rf "$CTRL"
 
-IMAGE_TAG=demo tasks/scripts/build-sandbox-controller-image.sh
-kind load docker-image openshell/sandbox-controller:demo --name openshell
-helm install openshell-controller deploy/helm/openshell-sandbox-controller \
-  --namespace openshell-controller --wait \
-  --set image.repository=openshell/sandbox-controller --set image.tag=demo \
-  --set image.pullPolicy=Never \
+CONTROLLER_VERSION=0.1.0
+helm install openshell-controller \
+  oci://ghcr.io/nirmata/openshell-kubernetes-controllers/charts/openshell-sandbox-controller \
+  --version "$CONTROLLER_VERSION" --namespace openshell-controller --wait \
   --set gateway.url=https://openshell.openshell.svc:8080 \
   --set gateway.tls.secretName=gateway-tls \
   --set "secretsNamespaces={agents}"
@@ -216,8 +223,9 @@ kubectl -n openshell-controller logs deployment/openshell-controller-openshell-s
 The label opts namespace `agents` in and names its workspace, and
 `secretsNamespaces` lets the controller read provider Secrets there. The chart
 also installs the three CRDs and an admission policy that rejects OpenShell
-resources in namespaces without the label. The log shows `acquired Lease`
-and `created workspace agents` once the controller is running.
+resources in namespaces without the label. The log shows `Successfully
+acquired lease`, and `created workspace` for workspace `agents`, once the
+controller is running.
 
 When cert-manager renews the controller's certificate, copy it to Secret
 `gateway-tls` again. The controller reloads it without a restart.
@@ -488,7 +496,7 @@ need to act:
 A resource that reports `CreateReplayExhausted`, `DeleteReplayExhausted`,
 `NameCollision`, or `BindingChanged` won't delete by itself. Check the gateway
 sandbox before you remove its finalizer; see the
-[controller README](../../crates/openshell-sandbox-controller/README.md).
+[controller repository](https://github.com/nirmata/openshell-kubernetes-controllers).
 
 ## Clean up
 

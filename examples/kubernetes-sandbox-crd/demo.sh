@@ -31,11 +31,18 @@
 # Environment:
 #   E2E_CLUSTER            kind cluster name (default: openshell-e2e)
 #   E2E_PORT               local port for the gateway port-forward (default: 18080)
-#   E2E_RELEASE            install the published gateway and controller charts
-#                          at this version, such as 0.1.11, from
-#                          E2E_CHART_REPO. Unset (default): build both images
-#                          and use the charts from this checkout.
-#   E2E_CHART_REPO         chart repository (default: oci://quay.io/ai-openshell/charts)
+#   E2E_RELEASE            install the published gateway chart at this version,
+#                          such as 0.1.11, from E2E_CHART_REPO. Unset (default):
+#                          build the gateway image and use the chart from this
+#                          checkout.
+#   E2E_CHART_REPO         gateway chart repository (default: oci://quay.io/ai-openshell/charts)
+#   E2E_CONTROLLER_VERSION controller chart version (default: 0.1.0)
+#   E2E_CONTROLLER_CHART_REPO  controller chart repository (default:
+#                          oci://ghcr.io/nirmata/openshell-kubernetes-controllers/charts)
+#   E2E_CONTROLLER_REPO    without E2E_RELEASE, a checkout of
+#                          nirmata/openshell-kubernetes-controllers: build its
+#                          image and install its chart instead of the published
+#                          one
 #   E2E_UPSTREAM_IMAGE_TAG sandbox and supervisor image tag without E2E_RELEASE
 #                          (default: the upstream commit this checkout is based
 #                          on, from remote upstream)
@@ -54,6 +61,9 @@ CLUSTER="${E2E_CLUSTER:-openshell-e2e}"
 PORT="${E2E_PORT:-18080}"
 RELEASE_VERSION="${E2E_RELEASE:-}"
 CHART_REPO="${E2E_CHART_REPO:-oci://quay.io/ai-openshell/charts}"
+CONTROLLER_VERSION="${E2E_CONTROLLER_VERSION:-0.1.0}"
+CONTROLLER_CHART_REPO="${E2E_CONTROLLER_CHART_REPO:-oci://ghcr.io/nirmata/openshell-kubernetes-controllers/charts}"
+CONTROLLER_REPO="${E2E_CONTROLLER_REPO:-}"
 CILIUM_VERSION="${E2E_CILIUM_VERSION:-1.18.1}"
 AGENT_SANDBOX_VERSION="${E2E_AGENT_SANDBOX_VERSION:-v1.0.12}"
 CERT_MANAGER_VERSION="${E2E_CERT_MANAGER_VERSION:-v1.18.2}"
@@ -157,7 +167,7 @@ else
   upstream_tag="${E2E_UPSTREAM_IMAGE_TAG:-$(git -C "${ROOT}" merge-base HEAD upstream/main 2>/dev/null || true)}"
   [ -n "${upstream_tag}" ] \
     || fail "can't find the upstream base commit; add remote upstream or set E2E_UPSTREAM_IMAGE_TAG"
-  run env COMPONENT=gateway IMAGE_TAG=demo bash "${ROOT}/tasks/scripts/build-sandbox-controller-image.sh" \
+  run env IMAGE_TAG=demo bash "${ROOT}/tasks/scripts/build-gateway-image.sh" \
     >"${STATE}/gateway-build.log" 2>&1 \
     || { tail -20 "${STATE}/gateway-build.log" >&2; fail "gateway image build failed"; }
   run kind load docker-image openshell/gateway:demo --name "${CLUSTER}" >/dev/null
@@ -188,14 +198,19 @@ grep -q "Status: Connected" <<<"${status}" || { echo "${status}" >&2; fail "the 
 pass "gateway $(awk '/Version:/ {print $2}' <<<"${status}") is Connected through 127.0.0.1:${PORT}"
 
 step "3. Install the controller in ${CONTROLLER_NAMESPACE} and opt in namespace ${NAMESPACE}"
-if [ -n "${RELEASE_VERSION}" ]; then
-  controller_chart=("${CHART_REPO}/openshell-sandbox-controller" --version "${RELEASE_VERSION}")
-else
-  run env IMAGE_TAG=demo bash "${ROOT}/tasks/scripts/build-sandbox-controller-image.sh" >"${STATE}/image-build.log" 2>&1 \
+# The controller is released from nirmata/openshell-kubernetes-controllers.
+# Without E2E_RELEASE, E2E_CONTROLLER_REPO can point at a checkout of it to
+# test unreleased controller changes.
+if [ -z "${RELEASE_VERSION}" ] && [ -n "${CONTROLLER_REPO}" ]; then
+  [ -f "${CONTROLLER_REPO}/Dockerfile" ] && [ -d "${CONTROLLER_REPO}/charts/openshell-sandbox-controller" ] \
+    || fail "E2E_CONTROLLER_REPO=${CONTROLLER_REPO} isn't a checkout of the Go controller"
+  run docker build -t openshell/sandbox-controller:demo "${CONTROLLER_REPO}" >"${STATE}/image-build.log" 2>&1 \
     || { tail -20 "${STATE}/image-build.log" >&2; fail "controller image build failed"; }
   run kind load docker-image openshell/sandbox-controller:demo --name "${CLUSTER}" >/dev/null
-  controller_chart=("${ROOT}/deploy/helm/openshell-sandbox-controller"
+  controller_chart=("${CONTROLLER_REPO}/charts/openshell-sandbox-controller"
     --set image.repository=openshell/sandbox-controller --set image.tag=demo --set image.pullPolicy=Never)
+else
+  controller_chart=("${CONTROLLER_CHART_REPO}/openshell-sandbox-controller" --version "${CONTROLLER_VERSION}")
 fi
 # The gateway chart's CA issuer signs the controller's certificate. The OU is
 # the role that the chart's client certificate also carries.
@@ -238,8 +253,13 @@ run helm install "${RELEASE}" "${controller_chart[@]}" \
   --set gateway.url=https://openshell.openshell.svc:8080 \
   --set gateway.tls.secretName=gateway-tls
 # Read whole outputs before matching: with pipefail, grep -q can fail a
-# pipeline by closing it early.
-leader() { [[ "$(kubectl -n "${CONTROLLER_NAMESPACE}" logs "deployment/${DEPLOYMENT}" 2>/dev/null)" == *"acquired Lease"* ]]; }
+# pipeline by closing it early. The controller logs "Successfully acquired
+# lease"; lowercase the log to match either case, without ${var,,}, which
+# macOS's bash 3.2 lacks.
+leader() {
+  [[ "$(kubectl -n "${CONTROLLER_NAMESPACE}" logs "deployment/${DEPLOYMENT}" 2>/dev/null \
+    | tr '[:upper:]' '[:lower:]')" == *"acquired lease"* ]]
+}
 for _ in $(seq 1 30); do
   leader && break
   sleep 1

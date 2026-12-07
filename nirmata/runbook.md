@@ -9,7 +9,7 @@ use the example script:
 
 ```shell
 E2E_RELEASE="$VERSION" E2E_CHART_REPO=oci://ghcr.io/nirmata/charts \
-  examples/kubernetes-sandbox-crd/demo.sh
+  E2E_CONTROLLER_VERSION="$CONTROLLER_VERSION" examples/kubernetes-sandbox-crd/demo.sh
 ```
 
 ## How it fits together
@@ -80,6 +80,17 @@ echo "$VERSION"
 ```
 
 To pin a release, set it directly, such as `VERSION=0.1.11-nirmata.4`.
+
+`VERSION` sets the gateway. The controller is released separately from
+[nirmata/openshell-kubernetes-controllers](https://github.com/nirmata/openshell-kubernetes-controllers),
+with its own versions. That repository has no GitHub releases; its chart
+versions are listed on the chart's
+[package page](https://github.com/orgs/nirmata/packages/container/package/openshell-kubernetes-controllers%2Fcharts%2Fopenshell-sandbox-controller).
+Pin one:
+
+```shell
+CONTROLLER_VERSION=0.1.0
+```
 
 ## Install the gateway
 
@@ -189,8 +200,9 @@ done
 kubectl -n openshell-controller create secret generic gateway-tls \
   --from-file="$CTRL/ca.crt" --from-file="$CTRL/tls.crt" --from-file="$CTRL/tls.key"
 rm -rf "$CTRL"
-helm install openshell-controller oci://ghcr.io/nirmata/charts/openshell-sandbox-controller \
-  --version "$VERSION" --namespace openshell-controller --wait \
+helm install openshell-controller \
+  oci://ghcr.io/nirmata/openshell-kubernetes-controllers/charts/openshell-sandbox-controller \
+  --version "$CONTROLLER_VERSION" --namespace openshell-controller --wait \
   --set gateway.url=https://openshell.openshell.svc:8080 \
   --set gateway.tls.secretName=gateway-tls \
   --set "secretsNamespaces={agents}"
@@ -200,8 +212,9 @@ kubectl -n openshell-controller logs deployment/openshell-controller-openshell-s
 The label opts namespace `agents` in and names its workspace, and
 `secretsNamespaces` lets the controller read provider Secrets there. The chart
 also installs the three CRDs and an admission policy that rejects OpenShell
-resources in namespaces without the label. The log shows `acquired Lease`
-and `created workspace agents` once the controller is running.
+resources in namespaces without the label. The log shows `Successfully
+acquired lease`, and `created workspace` for workspace `agents`, once the
+controller is running.
 
 When cert-manager renews the controller's certificate, copy it to Secret
 `gateway-tls` again. The controller reloads it without a restart.
@@ -241,6 +254,50 @@ The controller watches namespaces, so within a few seconds
 Two namespaces can't share a workspace: the namespace created first keeps it,
 and resources in the other report `WorkspaceConflict`.
 
+## Upgrade from the Rust controller
+
+Releases `0.1.11-nirmata.3-rc.1` and earlier install a controller written in
+Rust, from chart `oci://ghcr.io/nirmata/charts/openshell-sandbox-controller`.
+Later releases replace it with the Go controller from
+[nirmata/openshell-kubernetes-controllers](https://github.com/nirmata/openshell-kubernetes-controllers).
+It has the same CRDs, certificate CN, Helm values, and resource names, so you
+upgrade the existing release in place:
+
+- Helm keeps the CRDs and your resources, and the controller keeps managing
+  the workspaces it created.
+- The Deployment, ServiceAccount, ClusterRoles, and RoleBindings keep their
+  names, so the RoleBindings you created in
+  [Add a namespace](#add-a-namespace) still work.
+- The new controller uses the same Lease. During the rolling update, it waits
+  for the old controller to release the Lease, so the two never run at once.
+
+Keep the controller's certificate in Secret `gateway-tls`, and upgrade the
+release to the Go chart with the values you installed it with:
+
+```shell
+helm upgrade openshell-controller \
+  oci://ghcr.io/nirmata/openshell-kubernetes-controllers/charts/openshell-sandbox-controller \
+  --version "$CONTROLLER_VERSION" --namespace openshell-controller --wait \
+  --set gateway.url=https://openshell.openshell.svc:8080 \
+  --set gateway.tls.secretName=gateway-tls \
+  --set "secretsNamespaces={agents}"
+kubectl -n openshell-controller logs deployment/openshell-controller-openshell-sandbox-controller
+```
+
+If you set `image.repository` or `image.tag`, drop them: the Go chart defaults
+to its own image, `ghcr.io/nirmata/openshell-kubernetes-controllers/sandbox-controller`.
+The log shows `Successfully acquired lease` once the new controller takes over.
+
+What changes:
+
+- The controller logs JSON lines.
+- The pod has a liveness probe at `/healthz`, besides the readiness probe at
+  `/readyz`.
+- The controller ClusterRole also lets the controller patch
+  `OpenShellSandboxTemplate` resources, and lets it record leader election
+  Events in the release namespace.
+- The chart adds the `metricsPort` value. The default, `0`, turns metrics off.
+
 ## Upgrade from 0.1.11-nirmata.2
 
 Releases after `0.1.11-nirmata.2` rename the controller's chart and image from
@@ -264,8 +321,9 @@ change those workspaces. Keep `mtls:openshell-k8s-controller` in the gateway's
 2. Upgrade the release to the new chart:
 
    ```shell
-   helm upgrade openshell-controller oci://ghcr.io/nirmata/charts/openshell-sandbox-controller \
-     --version "$VERSION" --namespace openshell-controller --wait \
+   helm upgrade openshell-controller \
+     oci://ghcr.io/nirmata/openshell-kubernetes-controllers/charts/openshell-sandbox-controller \
+     --version "$CONTROLLER_VERSION" --namespace openshell-controller --wait \
      --set gateway.url=https://openshell.openshell.svc:8080 \
      --set gateway.tls.secretName=gateway-tls \
      --set "secretsNamespaces={agents}"
@@ -287,8 +345,9 @@ Releases after `0.1.11-nirmata.1` drop the controller's `watchNamespace` and
 3. Upgrade the controller with the new values, not `--reuse-values`:
 
    ```shell
-   helm upgrade openshell-controller oci://ghcr.io/nirmata/charts/openshell-sandbox-controller \
-     --version "$VERSION" --namespace openshell-controller --wait \
+   helm upgrade openshell-controller \
+     oci://ghcr.io/nirmata/openshell-kubernetes-controllers/charts/openshell-sandbox-controller \
+     --version "$CONTROLLER_VERSION" --namespace openshell-controller --wait \
      --set gateway.url=https://openshell.openshell.svc:8080 \
      --set gateway.tls.secretName=gateway-tls \
      --set "secretsNamespaces={agents}"

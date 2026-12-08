@@ -254,50 +254,6 @@ The controller watches namespaces, so within a few seconds
 Two namespaces can't share a workspace: the namespace created first keeps it,
 and resources in the other report `WorkspaceConflict`.
 
-## Upgrade from the Rust controller
-
-Releases `0.1.11-nirmata.3-rc.1` and earlier install a controller written in
-Rust, from chart `oci://ghcr.io/nirmata/charts/openshell-sandbox-controller`.
-Later releases replace it with the Go controller from
-[nirmata/openshell-kubernetes-controllers](https://github.com/nirmata/openshell-kubernetes-controllers).
-It has the same CRDs, certificate CN, Helm values, and resource names, so you
-upgrade the existing release in place:
-
-- Helm keeps the CRDs and your resources, and the controller keeps managing
-  the workspaces it created.
-- The Deployment, ServiceAccount, ClusterRoles, and RoleBindings keep their
-  names, so the RoleBindings you created in
-  [Add a namespace](#add-a-namespace) still work.
-- The new controller uses the same Lease. During the rolling update, it waits
-  for the old controller to release the Lease, so the two never run at once.
-
-Keep the controller's certificate in Secret `gateway-tls`, and upgrade the
-release to the Go chart with the values you installed it with:
-
-```shell
-helm upgrade openshell-controller \
-  oci://ghcr.io/nirmata/openshell-kubernetes-controllers/charts/openshell-sandbox-controller \
-  --version "$CONTROLLER_VERSION" --namespace openshell-controller --wait \
-  --set gateway.url=https://openshell.openshell.svc:8080 \
-  --set gateway.tls.secretName=gateway-tls \
-  --set "secretsNamespaces={agents}"
-kubectl -n openshell-controller logs deployment/openshell-controller-openshell-sandbox-controller
-```
-
-If you set `image.repository` or `image.tag`, drop them: the Go chart defaults
-to its own image, `ghcr.io/nirmata/openshell-kubernetes-controllers/sandbox-controller`.
-The log shows `Successfully acquired lease` once the new controller takes over.
-
-What changes:
-
-- The controller logs JSON lines.
-- The pod has a liveness probe at `/healthz`, besides the readiness probe at
-  `/readyz`.
-- The controller ClusterRole also lets the controller patch
-  `OpenShellSandboxTemplate` resources, and lets it record leader election
-  Events in the release namespace.
-- The chart adds the `metricsPort` value. The default, `0`, turns metrics off.
-
 ## Upgrade from 0.1.11-nirmata.2
 
 Releases after `0.1.11-nirmata.2` rename the controller's chart and image from

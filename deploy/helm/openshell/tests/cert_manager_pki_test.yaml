@@ -169,3 +169,69 @@ tests:
           path: spec.issuerRef.kind
           value: Issuer
         documentIndex: 5
+
+  - it: client Certificate writes server.tls.clientTlsSecretName by default
+    template: templates/cert-manager-pki.yaml
+    set:
+      certManager.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 5
+      - equal:
+          path: metadata.name
+          value: openshell-client
+        documentIndex: 4
+      - equal:
+          path: spec.secretName
+          value: openshell-client-tls
+        documentIndex: 4
+
+  - it: renders no client Certificate when certManager.clientCertificate.enabled is false
+    template: templates/cert-manager-pki.yaml
+    set:
+      certManager.enabled: true
+      certManager.clientCertificate.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 4
+      - notEqual:
+          path: metadata.name
+          value: openshell-client
+        documentIndex: 3
+
+  - it: renders no client Certificate when server.tls.clientTlsSecretName is empty
+    template: templates/cert-manager-pki.yaml
+    set:
+      certManager.enabled: true
+      server.tls.clientTlsSecretName: ""
+    asserts:
+      - hasDocuments:
+          count: 4
+      - notEqual:
+          path: metadata.name
+          value: openshell-client
+        documentIndex: 3
+
+  - it: leaves the CA Certificate duration to cert-manager by default
+    template: templates/cert-manager-pki.yaml
+    set:
+      certManager.enabled: true
+    asserts:
+      - equal:
+          path: spec.isCA
+          value: true
+        documentIndex: 1
+      - notExists:
+          path: spec.duration
+        documentIndex: 1
+
+  - it: sets the CA Certificate duration from caCertificateDuration
+    template: templates/cert-manager-pki.yaml
+    set:
+      certManager.enabled: true
+      certManager.caCertificateDuration: 87600h
+    asserts:
+      - equal:
+          path: spec.duration
+          value: 87600h
+        documentIndex: 1

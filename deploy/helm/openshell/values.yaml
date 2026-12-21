@@ -868,6 +868,22 @@ certManager:
   # Only set to false if you mount the client CA from a separate secret via
   # server.tls.clientCaSecretName.
   clientCaFromServerTlsSecret: true
+  clientCertificate:
+    # -- Create the client (mTLS) Certificate that writes
+    # server.tls.clientTlsSecretName. Set to false when a parent chart or an
+    # operator writes that Secret. The chart also skips the Certificate when
+    # server.tls.clientTlsSecretName is empty.
+    enabled: true
+  sandboxJwtJob:
+    # -- Run the JWT-only certgen hook that creates the sandbox JWT signing
+    # Secret when cert-manager owns TLS. Set to false when a parent chart or
+    # an operator writes that Secret. Must be true when
+    # grpcRoute.backendTLSPolicy.enabled is true.
+    enabled: true
+  # -- Duration of the CA Certificate. Empty keeps cert-manager's default
+  # (90 days). cert-manager renews the CA before it expires, so every leaf and
+  # every copy of the CA must follow the new one.
+  caCertificateDuration: ""
   # -- Duration for cert-manager-issued certificates.
   certificateDuration: 8760h
   # -- Renewal window for cert-manager-issued certificates.

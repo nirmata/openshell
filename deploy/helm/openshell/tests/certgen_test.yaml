@@ -266,3 +266,35 @@ tests:
           path: spec.template.metadata.labels["app.kubernetes.io/component"]
           value: certgen
         documentIndex: 4
+
+  - it: renders no certgen hook when cert-manager owns TLS and sandboxJwtJob is off
+    template: templates/certgen.yaml
+    set:
+      certManager.enabled: true
+      certManager.sandboxJwtJob.enabled: false
+      pkiInitJob.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: keeps the full PKI hook when sandboxJwtJob is off but cert-manager is off
+    template: templates/certgen.yaml
+    set:
+      certManager.sandboxJwtJob.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 4
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: "--server-secret-name=openshell-server-tls"
+        documentIndex: 3
+
+  - it: fails when sandboxJwtJob is off and BackendTLSPolicy needs the backend CA Job
+    template: templates/certgen.yaml
+    set:
+      certManager.enabled: true
+      certManager.sandboxJwtJob.enabled: false
+      grpcRoute.backendTLSPolicy.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "certManager.sandboxJwtJob.enabled=false also turns off the Job that writes the BackendTLSPolicy CA ConfigMap. Leave it true when grpcRoute.backendTLSPolicy.enabled is true."

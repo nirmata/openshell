@@ -589,6 +589,19 @@ sandbox JWT signing Secret. This precedence applies even if
 external non-cert-manager TLS source manages TLS and you pre-create the sandbox
 JWT signing Secret.
 
+With cert-manager, the chart also creates a client Certificate that writes
+`server.tls.clientTlsSecretName`. A parent chart that writes that Secret itself
+sets `certManager.clientCertificate.enabled=false`. The chart also skips the
+client Certificate when `server.tls.clientTlsSecretName` is empty.
+
+A parent chart that writes the sandbox JWT signing Secret itself also sets
+`certManager.sandboxJwtJob.enabled=false`, so the JWT-only hook doesn't run.
+
+Turning on cert-manager for an existing release changes the CA: cert-manager
+issues a new CA, and the server and client certificates it signs replace the
+ones from the certgen hook. Clients and sandboxes that trust the old CA must
+get the new one.
+
 ## SPIFFE/SPIRE provider token grants
 
 Set `gatewayConfig.openshell.drivers.kubernetes.provider_spiffe_workload_api_socket_path`
@@ -633,11 +646,14 @@ for peer identity policies, multi-node registrations, and authorization.
 | autoscaling.minReplicas | int | `2` | Minimum gateway replicas. Use 2 or more to survive a pod failure. |
 | autoscaling.targetCPUUtilizationPercentage | int | `80` | Target average CPU utilization, as a percentage of resources.requests.cpu. Set to null to disable. Requires resources.requests.cpu, or resources.limits.cpu, which Kubernetes copies into the request. |
 | autoscaling.targetMemoryUtilizationPercentage | int | `nil` | Target average memory utilization, as a percentage of resources.requests.memory. Null disables it. Requires resources.requests.memory, or resources.limits.memory, which Kubernetes copies into the request. |
+| certManager.caCertificateDuration | string | `""` | Duration of the CA Certificate. Empty keeps cert-manager's default (90 days). cert-manager renews the CA before it expires, so every leaf and every copy of the CA must follow the new one. |
 | certManager.caSecretName | string | `"openshell-ca-tls"` | Secret created for the intermediate CA (Certificate with isCA: true). |
 | certManager.certificateDuration | string | `"8760h"` | Duration for cert-manager-issued certificates. |
 | certManager.certificateRenewBefore | string | `"720h"` | Renewal window for cert-manager-issued certificates. |
 | certManager.clientCaFromServerTlsSecret | bool | `true` | Mount gateway client CA from the internal server TLS secret's ca.crt. The internal server certificate is always signed by the chart CA — the same CA that signs the client (mTLS) certificate — so the default (true) is correct for all configurations, including when serverIssuerRef is set. Only set to false if you mount the client CA from a separate secret via server.tls.clientCaSecretName. |
+| certManager.clientCertificate.enabled | bool | `true` | Create the client (mTLS) Certificate that writes server.tls.clientTlsSecretName. Set to false when a parent chart or an operator writes that Secret. The chart also skips the Certificate when server.tls.clientTlsSecretName is empty. |
 | certManager.enabled | bool | `false` | Create cert-manager Issuer and Certificate resources. When enabled, cert-manager owns TLS and the chart runs a JWT-only certgen hook to create the sandbox JWT signing Secret that cert-manager does not manage. |
+| certManager.sandboxJwtJob.enabled | bool | `true` | Run the JWT-only certgen hook that creates the sandbox JWT signing Secret when cert-manager owns TLS. Set to false when a parent chart or an operator writes that Secret. Must be true when grpcRoute.backendTLSPolicy.enabled is true. |
 | certManager.serverDnsNames | list | `["openshell","openshell.openshell.svc","openshell.openshell.svc.cluster.local","localhost","openshell.localhost","*.openshell.localhost","host.docker.internal"]` | DNS SANs on the cert-manager-issued server certificate. |
 | certManager.serverIpAddresses | list | `["127.0.0.1"]` | IP SANs on the cert-manager-issued server certificate. |
 | certManager.serverIssuerRef | object | `{"group":"","kind":"","name":""}` | Override the issuerRef for the external server Certificate (e.g. a real LetsEncrypt/ACME ClusterIssuer for a publicly-trusted cert on an external hostname). When set, the chart creates a second server certificate from this issuer with only the hostnames in serverDnsNames; the internal server certificate is always signed by the chart's own CA. Leave name empty to use the chart CA for all server certificates (default). Requires certManager.enabled=true. |

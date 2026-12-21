@@ -22,6 +22,9 @@ spec:
   isCA: true
   commonName: openshell-ca
   secretName: {{ .Values.certManager.caSecretName | quote }}
+  {{- with .Values.certManager.caCertificateDuration }}
+  duration: {{ . | quote }}
+  {{- end }}
   privateKey:
     algorithm: ECDSA
     size: 256
@@ -130,6 +133,7 @@ spec:
     kind: {{ .Values.certManager.serverIssuerRef.kind | default "Issuer" }}
     group: {{ .Values.certManager.serverIssuerRef.group | default "cert-manager.io" }}
 {{- end }}
+{{- if and .Values.certManager.clientCertificate.enabled .Values.server.tls.clientTlsSecretName }}
 ---
 apiVersion: cert-manager.io/v1
 kind: Certificate
@@ -154,4 +158,5 @@ spec:
     name: {{ include "openshell.fullname" . }}-ca-issuer
     kind: Issuer
     group: cert-manager.io
+{{- end }}
 {{- end }}

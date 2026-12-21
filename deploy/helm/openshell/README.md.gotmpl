@@ -595,6 +595,9 @@ With cert-manager, the chart also creates a client Certificate that writes
 sets `certManager.clientCertificate.enabled=false`. The chart also skips the
 client Certificate when `server.tls.clientTlsSecretName` is empty.
 
+A parent chart that writes the sandbox JWT signing Secret itself also sets
+`certManager.sandboxJwtJob.enabled=false`, so the JWT-only hook doesn't run.
+
 ## SPIFFE/SPIRE provider token grants
 
 Set `gatewayConfig.openshell.drivers.kubernetes.provider_spiffe_workload_api_socket_path`

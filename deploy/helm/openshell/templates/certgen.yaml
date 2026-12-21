@@ -1,7 +1,10 @@
 # SPDX-FileCopyrightText: Copyright (c) 2025-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-{{- if or .Values.pkiInitJob.enabled .Values.certManager.enabled }}
+{{- if and .Values.certManager.enabled (not .Values.certManager.sandboxJwtJob.enabled) .Values.grpcRoute.backendTLSPolicy.enabled }}
+{{- fail "certManager.sandboxJwtJob.enabled=false also turns off the Job that writes the BackendTLSPolicy CA ConfigMap. Leave it true when grpcRoute.backendTLSPolicy.enabled is true." }}
+{{- end }}
+{{- if or (and .Values.pkiInitJob.enabled (not .Values.certManager.enabled)) (and .Values.certManager.enabled .Values.certManager.sandboxJwtJob.enabled) }}
 {{- $hookName := printf "%s-certgen" (include "openshell.fullname" .) }}
 {{- $ns := .Release.Namespace }}
 {{- $podLabels := merge (include "openshell.certgenPodLabels" . | fromYaml) (.Values.pkiInitJob.podLabels | default dict) }}

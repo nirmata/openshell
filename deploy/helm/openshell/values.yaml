@@ -874,6 +874,12 @@ certManager:
     # operator writes that Secret. The chart also skips the Certificate when
     # server.tls.clientTlsSecretName is empty.
     enabled: true
+  sandboxJwtJob:
+    # -- Run the JWT-only certgen hook that creates the sandbox JWT signing
+    # Secret when cert-manager owns TLS. Set to false when a parent chart or
+    # an operator writes that Secret. Must be true when
+    # grpcRoute.backendTLSPolicy.enabled is true.
+    enabled: true
   # -- Duration for cert-manager-issued certificates.
   certificateDuration: 8760h
   # -- Renewal window for cert-manager-issued certificates.

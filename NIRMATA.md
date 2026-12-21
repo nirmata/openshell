@@ -51,7 +51,7 @@ one a single commit so the branch rebases cleanly.
 | Nirmata images, charts, and release workflow | Fork only |
 | Gateway image built with vendored Z3 | Packaging |
 | Argo CD delivery check in the runbook | Tests |
-| Switches for the cert-manager client Certificate and JWT hook | Helm chart |
+| cert-manager settings for a parent chart: client Certificate, JWT hook, CA duration | Helm chart |
 
 ## Planned
 

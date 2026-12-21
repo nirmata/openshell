@@ -211,3 +211,27 @@ tests:
           path: metadata.name
           value: openshell-client
         documentIndex: 3
+
+  - it: leaves the CA Certificate duration to cert-manager by default
+    template: templates/cert-manager-pki.yaml
+    set:
+      certManager.enabled: true
+    asserts:
+      - equal:
+          path: spec.isCA
+          value: true
+        documentIndex: 1
+      - notExists:
+          path: spec.duration
+        documentIndex: 1
+
+  - it: sets the CA Certificate duration from caCertificateDuration
+    template: templates/cert-manager-pki.yaml
+    set:
+      certManager.enabled: true
+      certManager.caCertificateDuration: 87600h
+    asserts:
+      - equal:
+          path: spec.duration
+          value: 87600h
+        documentIndex: 1

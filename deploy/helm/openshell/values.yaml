@@ -880,6 +880,10 @@ certManager:
     # an operator writes that Secret. Must be true when
     # grpcRoute.backendTLSPolicy.enabled is true.
     enabled: true
+  # -- Duration of the CA Certificate. Empty keeps cert-manager's default
+  # (90 days). cert-manager renews the CA before it expires, so every leaf and
+  # every copy of the CA must follow the new one.
+  caCertificateDuration: ""
   # -- Duration for cert-manager-issued certificates.
   certificateDuration: 8760h
   # -- Renewal window for cert-manager-issued certificates.

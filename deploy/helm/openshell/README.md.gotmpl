@@ -598,6 +598,11 @@ client Certificate when `server.tls.clientTlsSecretName` is empty.
 A parent chart that writes the sandbox JWT signing Secret itself also sets
 `certManager.sandboxJwtJob.enabled=false`, so the JWT-only hook doesn't run.
 
+Turning on cert-manager for an existing release changes the CA: cert-manager
+issues a new CA, and the server and client certificates it signs replace the
+ones from the certgen hook. Clients and sandboxes that trust the old CA must
+get the new one.
+
 ## SPIFFE/SPIRE provider token grants
 
 Set `gatewayConfig.openshell.drivers.kubernetes.provider_spiffe_workload_api_socket_path`
